@@ -1,0 +1,38 @@
+"""
+Train one experiment (optionally for several seeds) and write results to runs/.
+
+    python scripts/train.py --config configs/resnet18.yaml
+    python scripts/train.py --config configs/resnet18.yaml --seeds 0 1 2
+    python scripts/train.py --config configs/resnet18.yaml \\
+        --set data.train_fraction=0.25 train.epochs=20 --name lc_resnet18_f0.25
+"""
+import argparse
+
+from monkeyclf.seed import configure_determinism
+
+configure_determinism()  # before anything touches CUDA
+
+from monkeyclf.config import load_config  # noqa: E402
+from monkeyclf.engine import run_experiment  # noqa: E402
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", required=True, help="YAML experiment config")
+    parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
+                        help="override config values, e.g. train.epochs=20 model.finetune=full")
+    parser.add_argument("--seeds", nargs="*", type=int, help="run once per seed (overrides `seed`)")
+    parser.add_argument("--name", help="run name (default: from config)")
+    args = parser.parse_args()
+
+    overrides = list(args.set)
+    if args.name:
+        overrides.append(f"name={args.name}")
+    seeds = args.seeds if args.seeds else [None]
+    for seed in seeds:
+        cfg = load_config(args.config, overrides + ([f"seed={seed}"] if seed is not None else []))
+        run_experiment(cfg)
+
+
+if __name__ == "__main__":
+    main()

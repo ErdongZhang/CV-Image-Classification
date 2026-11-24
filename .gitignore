@@ -1,19 +1,24 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .ipynb_checkpoints/
+.pytest_cache/
 
 # Virtual environment
 .venv/
 
-# Dataset (download from Kaggle, see README)
+# Dataset (download from Kaggle, see README) and the resized copy in data/processed/
 data/
 
-# Generated artifacts
+# Generated artifacts (reproducible with scripts/)
+runs/
+cache/
 checkpoints/
 results/
 logs/
 *.pth
+*.pt
 
 # Editor / OS
 .vscode/

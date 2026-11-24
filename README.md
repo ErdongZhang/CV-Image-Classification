@@ -1,157 +1,72 @@
-# 10 Monkey Species Image Classification
+# Camera-Trap Species Identification: How Much Can Be Automated?
 
-A PyTorch image classification pipeline for the Kaggle **10 Monkey Species** dataset. It provides reference implementations of four CNN architectures, ImageNet weight transfer with configurable fine-tuning strategies, a reusable training and evaluation module, and Grad-CAM visualization for model interpretability.
+> Work in progress. The full case study (results, recommendations, limitations) is added once the experiments are complete.
 
-## Features
+## Business problem
 
-- **Model implementations**: CNN (baseline, class `SimpleCNN`), AlexNet, VGG16 and ResNet18, built on `nn.Module` with layer names that mirror `torchvision` for direct weight loading
-- **Transfer learning**: key- and shape-matched loading of ImageNet weights, plus three layer-freezing strategies
-- **Training module**: Adam optimizer, StepLR schedule, best-checkpoint selection, accuracy / weighted F1 / classification report / confusion matrix
-- **Interpretability**: dependency-free Grad-CAM implementation with automatic target-layer selection
-- **Benchmarking**: side-by-side comparison of accuracy, F1, training time and parameter count
+A conservation team collects camera-trap photos of primates; experts identify the species by hand, which is slow and expensive. This project answers three questions:
 
-## Project Structure
+1. **How many images need to be labelled** to reach a useful accuracy? (learning curve)
+2. **What share of photos can be identified automatically** at a required accuracy, with the uncertain rest routed to an expert? (confidence threshold, coverage vs. accuracy)
+3. **Which model should be deployed**, given accuracy, uncertainty, speed and size? (model comparison)
 
-```
-monkey_classification/
-├── 01_single_model.ipynb      # Single-model pipeline: CNN vs. fine-tuned ResNet18
-├── 02_comparison.ipynb        # Four-model benchmark
-├── models/
-│   ├── custom_cnn.py          # CNN baseline (`SimpleCNN`)
-│   ├── alexnet.py             # AlexNet
-│   ├── vgg.py                 # VGG16
-│   ├── resnet.py              # ResNet18
-│   └── pretrained_loader.py   # Pretrained weight loading and freezing strategies
-├── utils/
-│   ├── dataset.py             # Transforms and DataLoaders
-│   ├── trainer.py             # Training loop and evaluation
-│   └── visualize.py           # Plotting and Grad-CAM
-├── config.py                  # Global configuration
-├── test_dataset.py            # Dataset sanity check
-└── requirements.txt
-```
+Data: the Kaggle [10 Monkey Species](https://www.kaggle.com/datasets/slothkong/10-monkey-species) dataset (1,369 images, 10 species).
 
-## Dataset
+## Candidate models
 
-[10 Monkey Species](https://www.kaggle.com/datasets/slothkong/10-monkey-species): 1,369 images of 10 primate species (1,097 training / 272 validation).
+Each candidate stands for one trade-off:
 
-| Label | Species |
-|-------|---------|
-| n0 | mantled_howler |
-| n1 | patas_monkey |
-| n2 | bald_uakari |
-| n3 | japanese_macaque |
-| n4 | pygmy_marmoset |
-| n5 | white_headed_capuchin |
-| n6 | silvery_marmoset |
-| n7 | common_squirrel_monkey |
-| n8 | black_headed_night_monkey |
-| n9 | nilgiri_langur |
+| Model | Trade-off | Training |
+|---|---|---|
+| EfficientNet-B0 (5.3M params) | deployment cost (edge device) | fine-tune, early stages frozen (98% of weights trained) |
+| ConvNeXt-Tiny (28.6M params) | accuracy ceiling | fine-tune, early stages frozen (96% of weights trained) |
+| DINOv2 ViT-S/14 (21.6M params) | labelling cost | frozen self-supervised backbone, linear head on cached features |
 
-Expected layout (configurable via `DATA_DIR` in `config.py`):
+## Data audit findings
 
-```
-data/
-├── training/
-│   ├── n0/ … n9/
-└── validation/
-    ├── n0/ … n9/
-```
+- **21.7% of the official test images (59 / 272) also appear in the official training set** (same photo, re-cropped or re-watermarked), found with perceptual hashing and checked by eye. Leaving them in would inflate test accuracy.
+- Handling: the official test set is kept unchanged; the 65 training images that copy a test image are removed; train/val is split by duplicate group. Every result is reported on the full test set (comparable with published numbers) and on the 213 clean test images.
+- The "Train Images" column of `monkey_labels.txt` counts training **plus** validation images.
 
-## Installation
+## Setup
 
 ```bash
-cd monkey_classification
-python3 -m venv .venv
-source .venv/bin/activate
-pip install torch torchvision          # choose the build matching your CUDA version
-pip install -r requirements.txt
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu132
+pip install -e .
 ```
 
-Verify the dataset setup:
-
-```bash
-python test_dataset.py
-```
+Download the dataset into `data/` (`data/training/`, `data/validation/`, `data/monkey_labels.txt`).
 
 ## Usage
 
-| Notebook | Purpose |
-|----------|---------|
-| `01_single_model.ipynb` | Data pipeline, CNN trained from scratch vs. ResNet18 fine-tuned, evaluation and Grad-CAM |
-| `02_comparison.ipynb` | Trains and benchmarks all four models; writes figures and a CSV summary to `results/comparison/` |
-
-The modules can also be used directly:
-
-```python
-from config import *
-from models.resnet import ResNet18
-from models.pretrained_loader import load_pretrained_weights, freeze_backbone
-from utils.dataset import load_datasets
-from utils.trainer import train_model
-
-train_loader, val_loader = load_datasets()
-model = load_pretrained_weights(ResNet18(num_classes=NUM_CLASSES), 'resnet18')
-model = freeze_backbone(model, 'resnet18', strategy='B').to(DEVICE)
-model, history = train_model(model, train_loader, val_loader, use_pretrained=True)
+```bash
+python scripts/prepare_data.py        # resize once, write data/processed/manifest.csv
+python scripts/check_duplicates.py    # leakage report -> reports/duplicates.csv
+python scripts/train.py --config configs/convnext_tiny.yaml --seeds 0 1 2
+python scripts/train.py --config configs/dinov2_vits14.yaml \
+    --set data.train_fraction=0.1 --name lc_dinov2_f0.1     # learning-curve point
+pytest                                 # 49 tests, ~1 min on CPU
 ```
 
-## Configuration
+Each run writes `runs/<name>/seed<k>/`: resolved config, per-epoch history, metrics (accuracy with bootstrap 95% CI, macro F1, calibration error, latency, model size) and the softmax probabilities of every validation and test image, so all analyses run without retraining.
 
-Key settings in `config.py`:
+## Evaluation protocol
 
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `DATA_DIR` | `./data` | Dataset root |
-| `BATCH_SIZE` | 64 | Batch size |
-| `NUM_EPOCHS` | 10 | Training epochs |
-| `LEARNING_RATE` | 1e-3 | Learning rate for models trained from scratch |
-| `PRETRAINED_LR` | 1e-4 | Learning rate for fine-tuning |
-| `WEIGHT_DECAY` | 1e-4 | L2 regularization |
-| `LR_STEP_SIZE` / `LR_GAMMA` | 7 / 0.1 | StepLR schedule |
-| `USE_PRETRAINED` | `True` | Load ImageNet weights for AlexNet, VGG16, ResNet18 |
-| `FINETUNE_STRATEGY` | `'B'` | Layer-freezing strategy (see below) |
-| `NUM_WORKERS` | 0 | DataLoader workers (use 0 on Windows) |
+| Split | Images | Used for |
+|---|---:|---|
+| train | 884 | training |
+| val | 148 | epoch selection, confidence-threshold selection |
+| test | 272 (213 clean) | final evaluation only |
 
-### Fine-tuning strategies
+Runs are deterministic for a given seed (seeded RNGs, deterministic cuDNN); model comparisons use several seeds.
 
-| Strategy | Trainable parameters | Recommended for |
-|----------|----------------------|-----------------|
-| A | Classification head only | Very small datasets (< 100 images per class) |
-| B | Deeper layers + head (ResNet18: `layer3`, `layer4`, `fc`; VGG16/AlexNet: later `features` layers + `classifier`) | Default |
-| C | All parameters | Larger datasets (> 500 images per class) |
+## Project structure
 
-## Benchmark
-
-Reference run from `02_comparison.ipynb`: 10 epochs, strategy B, ImageNet-pretrained weights for AlexNet, VGG16 and ResNet18; `SEED = 42`, `NUM_WORKERS = 0`, CUDA GPU, PyTorch 2.15.0+cu132.
-
-| Model | Parameters | Best val. accuracy | Best weighted F1 | Training time |
-|-------|-----------:|-------------------:|-----------------:|--------------:|
-| CNN (from scratch) | 108.5M | 0.3493 | 0.3145 | 7m 25s |
-| AlexNet | 57.0M | 0.9522 | 0.9524 | 5m 54s |
-| VGG16 | 134.3M | 0.9963 | 0.9963 | 11m 38s |
-| ResNet18 | 11.2M | 0.9926 | 0.9926 | 5m 45s |
-
-**Reproducibility:** every random number generator is reset with `SEED` before each model is created, and cuDNN runs in deterministic mode. Re-running the notebook top to bottom (Restart Kernel → Run All) on the same machine and software reproduces the accuracy and F1 values exactly; only the training time varies. A different GPU, PyTorch/CUDA version or `NUM_WORKERS` value gives different numbers.
-
-## Troubleshooting
-
-| Issue | Resolution |
-|-------|------------|
-| DataLoader errors with `num_workers > 0` on Windows | Set `NUM_WORKERS = 0` |
-| Unexpectedly low validation accuracy | Ensure evaluation runs under `model.eval()` and `torch.no_grad()` |
-| Loss diverges when fine-tuning | Use the lower `PRETRAINED_LR` (1e-4) |
-| Memory growth when running Grad-CAM repeatedly | Call `grad_cam.remove_hooks()` after use |
-| Key mismatch when loading weights | Keep layer names identical to `torchvision`, or load with `strict=False` |
-
-## References
-
-- He et al., *Deep Residual Learning for Image Recognition*, 2015 — [arXiv:1512.03385](https://arxiv.org/abs/1512.03385)
-- Simonyan & Zisserman, *Very Deep Convolutional Networks for Large-Scale Image Recognition*, 2014 — [arXiv:1409.1556](https://arxiv.org/abs/1409.1556)
-- Krizhevsky et al., *ImageNet Classification with Deep Convolutional Neural Networks*, 2012 — [NeurIPS](https://papers.nips.cc/paper/2012/hash/c399862d3b9d6b76c8436e924a68c45b-Abstract.html)
-- Selvaraju et al., *Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization*, 2017 — [arXiv:1610.02391](https://arxiv.org/abs/1610.02391)
-- [PyTorch documentation](https://pytorch.org/docs/) · [torchvision models](https://pytorch.org/vision/stable/models.html)
-
-## License
-
-The code is provided for research and educational use. The dataset is subject to the terms of its original providers on Kaggle.
+```
+src/monkeyclf/     config, data (prep, de-duplication, splits), models, training engine, metrics
+scripts/           prepare_data.py, check_duplicates.py, train.py
+configs/           one YAML per candidate model
+tests/             pytest suite on a synthetic dataset
+reports/           data audit outputs
+```

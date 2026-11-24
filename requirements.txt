@@ -1,24 +1,30 @@
-# Deep learning framework
-torch>=2.0.0
-torchvision>=0.15.0
+# Exact versions used for the reported results (Python 3.14, CUDA 13.2).
+# PyTorch with CUDA: pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu132
+# Then install this project: pip install -e .
 
-# Data processing
-numpy>=1.24.0
-pandas>=2.0.0
-Pillow>=9.5.0
-opencv-python>=4.8.0  # Used by Grad-CAM visualization (utils/visualize.py)
+# Deep learning
+torch==2.15.0
+torchvision==0.29.2
+timm==1.0.31              # DINOv2 backbone
+huggingface_hub==2.4.0    # timm weight download
+safetensors==0.8.0
 
-# Visualization
-matplotlib>=3.7.0
-seaborn>=0.12.0
+# Data and statistics
+numpy==2.5.5
+pandas==3.1.1
+scipy==1.18.1
+scikit-learn==1.9.1
+pillow==13.0.0
+PyYAML==6.0.4
+ImageHash==4.3.2          # near-duplicate detection
 
-# Evaluation metrics
-scikit-learn>=1.2.0
+# Analysis and visualization
+matplotlib==3.11.2
+seaborn==0.13.2
+grad-cam==1.5.7           # pytorch-grad-cam
+jupyter==1.1.1
+ipykernel==7.4.0
+nbconvert==7.17.2
 
-# Jupyter environment
-jupyter>=1.0.0
-ipykernel>=6.23.0
-tqdm>=4.65.0
-
-# Optional: TensorBoard support
-# tensorboard>=2.13.0
+# Tests
+pytest==9.2.0

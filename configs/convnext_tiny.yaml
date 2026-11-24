@@ -1,0 +1,9 @@
+# Accuracy-ceiling candidate: modern CNN, fine-tuned (28.6M parameters)
+name: convnext_tiny
+model:
+  name: convnext_tiny
+  pretrained: true
+  finetune: partial
+train:
+  epochs: 15
+  lr: 1.0e-4
