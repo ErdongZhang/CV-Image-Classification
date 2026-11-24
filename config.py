@@ -53,5 +53,5 @@ CHECKPOINT_DIR = "./checkpoints"
 LOG_DIR = "./logs"
 
 # ==================== Learning rate scheduling ====================
-LR_STEP_SIZE = 10  # Adjust every 10 epochs
+LR_STEP_SIZE = 7   # Decay every 7 epochs (must be < NUM_EPOCHS to take effect)
 LR_GAMMA = 0.1     # Learning rate decay factor

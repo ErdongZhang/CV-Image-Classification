@@ -108,7 +108,7 @@ Key settings in `config.py`:
 | `LEARNING_RATE` | 1e-3 | Learning rate for models trained from scratch |
 | `PRETRAINED_LR` | 1e-4 | Learning rate for fine-tuning |
 | `WEIGHT_DECAY` | 1e-4 | L2 regularization |
-| `LR_STEP_SIZE` / `LR_GAMMA` | 10 / 0.1 | StepLR schedule |
+| `LR_STEP_SIZE` / `LR_GAMMA` | 7 / 0.1 | StepLR schedule |
 | `USE_PRETRAINED` | `True` | Load ImageNet weights for AlexNet, VGG16, ResNet18 |
 | `FINETUNE_STRATEGY` | `'B'` | Layer-freezing strategy (see below) |
 | `NUM_WORKERS` | 0 | DataLoader workers (use 0 on Windows) |
@@ -127,10 +127,10 @@ Reference run from `02_comparison.ipynb`: 10 epochs, strategy B, ImageNet-pretra
 
 | Model | Parameters | Best val. accuracy | Best weighted F1 | Training time |
 |-------|-----------:|-------------------:|-----------------:|--------------:|
-| CNN (from scratch) | 108.5M | 0.3750 | 0.3485 | 8m 05s |
-| AlexNet | 57.0M | 0.9596 | 0.9599 | 6m 10s |
-| VGG16 | 134.3M | 0.9963 | 0.9963 | 16m 35s |
-| ResNet18 | 11.2M | 0.9890 | 0.9890 | 6m 06s |
+| CNN (from scratch) | 108.5M | 0.3493 | 0.3145 | 7m 25s |
+| AlexNet | 57.0M | 0.9522 | 0.9524 | 5m 54s |
+| VGG16 | 134.3M | 0.9963 | 0.9963 | 11m 38s |
+| ResNet18 | 11.2M | 0.9926 | 0.9926 | 5m 45s |
 
 **Reproducibility:** every random number generator is reset with `SEED` before each model is created, and cuDNN runs in deterministic mode. Re-running the notebook top to bottom (Restart Kernel → Run All) on the same machine and software reproduces the accuracy and F1 values exactly; only the training time varies. A different GPU, PyTorch/CUDA version or `NUM_WORKERS` value gives different numbers.
 

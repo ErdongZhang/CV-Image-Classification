@@ -103,11 +103,11 @@ def freeze_backbone(model, model_name, strategy='A'):
 
         elif strategy == 'B':
             # Freeze conv1, bn1, layer1, layer2; unfreeze layer3, layer4, fc
-            frozen_layers = ['conv1', 'bn1', 'layer1', 'layer2']
+            # Match by prefix: a substring match would also catch the conv1/bn1
+            # inside every residual block (e.g. 'layer3.0.conv1.weight')
+            frozen_prefixes = ('conv1.', 'bn1.', 'layer1.', 'layer2.')
             for name, param in model.named_parameters():
-                # Check whether this parameter belongs to a frozen layer
-                should_freeze = any(layer in name for layer in frozen_layers)
-                param.requires_grad = not should_freeze
+                param.requires_grad = not name.startswith(frozen_prefixes)
             print("Strategy B: freeze shallow layers (conv1, bn1, layer1, layer2), unfreeze deep layers (layer3, layer4, fc)")
 
     elif model_name in ['vgg16', 'alexnet']:
@@ -119,9 +119,10 @@ def freeze_backbone(model, model_name, strategy='A'):
             print("Strategy A: freeze all features, train only the classifier")
 
         elif strategy == 'B':
-            # VGG/AlexNet: freeze the first half of features, unfreeze the second half + classifier
-            # VGG16 has 31 feature layers, freeze the first 20
-            # AlexNet has 13 feature layers, freeze the first 8
+            # VGG/AlexNet: freeze the early conv layers, unfreeze the rest + classifier.
+            # idx counts parameter tensors (each conv has a weight and a bias), not layers:
+            # VGG16: 26 tensors (13 convs), freezing 20 freezes the first 10 convs
+            # AlexNet: 10 tensors (5 convs), freezing 8 freezes the first 4 convs
             if model_name == 'vgg16':
                 freeze_until = 20
             else:  # alexnet

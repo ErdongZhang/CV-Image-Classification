@@ -17,7 +17,7 @@ import numpy as np
 from tqdm import tqdm
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import NUM_EPOCHS, LEARNING_RATE, PRETRAINED_LR, LR_STEP_SIZE, LR_GAMMA, DEVICE, CHECKPOINT_DIR
+from config import NUM_EPOCHS, LEARNING_RATE, PRETRAINED_LR, WEIGHT_DECAY, LR_STEP_SIZE, LR_GAMMA, DEVICE, CHECKPOINT_DIR
 
 
 def train_one_epoch(model, dataloader, criterion, optimizer, device, epoch, num_epochs,
@@ -188,7 +188,12 @@ def train_model(model, train_loader, val_loader, num_epochs=None,
 
     # Loss function and optimizer
     criterion = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters(), lr=learning_rate)
+    # Only optimize trainable parameters (frozen layers have requires_grad=False)
+    optimizer = optim.Adam(
+        filter(lambda p: p.requires_grad, model.parameters()),
+        lr=learning_rate,
+        weight_decay=WEIGHT_DECAY
+    )
 
     # Learning rate scheduler
     scheduler = StepLR(optimizer, step_size=LR_STEP_SIZE, gamma=LR_GAMMA)
@@ -216,7 +221,7 @@ def train_model(model, train_loader, val_loader, num_epochs=None,
         print(f"Starting training - {num_epochs} epochs in total")
         print(f"Device: {device}")
         print(f"Learning rate: {learning_rate}")
-        print(f"Optimizer: Adam")
+        print(f"Optimizer: Adam (weight decay {WEIGHT_DECAY})")
         print(f"LR schedule: decay by {LR_GAMMA} every {LR_STEP_SIZE} epochs")
         print("=" * 80)
 
