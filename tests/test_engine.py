@@ -79,3 +79,23 @@ def test_train_fraction_shrinks_only_the_training_set(processed_dir, tmp_path):
     assert half["n_train"] < full["n_train"]
     assert half["test"]["n"] == full["test"]["n"]
     assert not (tmp_path / "h/runs/tiny/seed0/best.pt").exists()
+
+
+def test_tiny_subset_gets_min_steps_and_can_skip_epoch_selection(processed_dir, tmp_path):
+    cfg = tiny_config(processed_dir, tmp_path, **{
+        "data.train_per_class": 2, "data.resample_per_seed": "true",
+        "train.min_steps": 10, "train.select_best": "false", "train.save_checkpoint": "false"})
+    summary = run_experiment(cfg, verbose=False)
+    assert summary["n_train"] == 6
+    assert summary["epochs_run"] == 10  # 6 images, batch 8 -> 1 step per epoch
+    assert summary["best_epoch"] == summary["epochs_run"]
+
+
+def test_resample_per_seed_labels_different_images(processed_dir, tmp_path):
+    files = []
+    for seed in (0, 1):
+        cfg = tiny_config(processed_dir, tmp_path, model="dinov2_vits14", finetune="head", seed=seed, **{
+            "data.train_per_class": 2, "data.resample_per_seed": "true", "train.save_checkpoint": "false"})
+        run_experiment(cfg, verbose=False)
+        files.append((cfg.run_dir / "train_files.csv").read_text())
+    assert files[0] != files[1]

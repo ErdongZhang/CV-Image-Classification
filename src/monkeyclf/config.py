@@ -26,6 +26,8 @@ class DataConfig:
     split_seed: int = 42                    # fixed: every run uses the same train/val/test split
     dedup_max_distance: int = 12            # pHash distance treated as the same photo (< 0: off)
     train_fraction: float = 1.0             # < 1.0 subsamples the training split (learning curve)
+    train_per_class: int = 0                # > 0: keep this many training images per class instead
+    resample_per_seed: bool = False         # draw a different training subset for every seed
     batch_size: int = 32
     num_workers: int = 4                    # results are reproducible for a fixed value only
 
@@ -47,6 +49,8 @@ class TrainConfig:
     channels_last: bool = True      # faster convolutions with AMP (CNNs only)
     feature_cache_dir: str = "cache/features"  # backbone features for finetune=head
     save_checkpoint: bool = True    # sweeps turn this off to save disk space
+    min_steps: int = 0              # raise epochs until at least this many optimizer steps (tiny subsets)
+    select_best: bool = True        # pick the best epoch on val; False = use the last epoch
 
 
 @dataclass

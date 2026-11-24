@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import time
 from pathlib import Path
 
@@ -139,10 +140,10 @@ def _predict_features(head, x, y) -> tuple[np.ndarray, np.ndarray, float]:
     return torch.softmax(logits, 1).cpu().numpy(), y.cpu().numpy(), loss
 
 
-def _train_linear_probe(cfg, head, data, criterion, optimizer, scheduler, generator, verbose):
+def _train_linear_probe(cfg, n_epochs, head, data, criterion, optimizer, scheduler, generator, verbose):
     x_train, y_train = data["train"]
     history, best, best_state = [], None, None
-    for epoch in range(1, cfg.train.epochs + 1):
+    for epoch in range(1, n_epochs + 1):
         lr = optimizer.param_groups[0]["lr"]
         head.train()
         order = torch.randperm(len(y_train), generator=generator).to(x_train.device)
@@ -156,12 +157,14 @@ def _train_linear_probe(cfg, head, data, criterion, optimizer, scheduler, genera
             optimizer.step()
             total_loss += loss.item() * len(idx)
             correct += (logits.argmax(1) == y_train[idx]).sum().item()
-        val_probs, val_labels, val_loss = _predict_features(head, *data["val"])
         scheduler.step()
+        if not _is_eval_epoch(epoch, n_epochs):
+            continue
+        val_probs, val_labels, val_loss = _predict_features(head, *data["val"])
         history.append(_epoch_row(epoch, lr, total_loss / len(order), correct / len(order), val_loss,
                                   metrics.accuracy(val_labels, val_probs.argmax(1))))
-        best, best_state = _keep_best(history[-1], best, best_state, head)
-        if verbose and (epoch % 10 == 0 or epoch == cfg.train.epochs):
+        best, best_state = _keep_best(history[-1], best, best_state, head, cfg.train.select_best)
+        if verbose:
             _print_epoch(history[-1])
     return history, best, best_state
 
@@ -172,9 +175,25 @@ def _epoch_row(epoch, lr, train_loss, train_acc, val_loss, val_acc) -> dict:
             "val_loss": val_loss, "val_acc": val_acc}
 
 
-def _keep_best(row, best, best_state, module):
-    """Model selection on validation only: higher accuracy, ties broken by lower loss."""
-    if best is None or (row["val_acc"], -row["val_loss"]) > (best["val_acc"], -best["val_loss"]):
+def _n_epochs(cfg: ExperimentConfig, n_train: int) -> int:
+    """Configured epochs, raised so tiny training sets still get `min_steps` optimizer steps."""
+    steps_per_epoch = math.ceil(n_train / cfg.data.batch_size)
+    return max(cfg.train.epochs, math.ceil(cfg.train.min_steps / steps_per_epoch))
+
+
+def _is_eval_epoch(epoch: int, n_epochs: int, n_evals: int = 15) -> bool:
+    """Evaluate on val about `n_evals` times per run (every epoch for short runs)."""
+    return epoch == n_epochs or epoch % max(1, n_epochs // n_evals) == 0
+
+
+def _keep_best(row, best, best_state, module, select_best=True):
+    """
+    Model selection on validation only: higher accuracy, ties broken by lower
+    loss. With select_best=False the last evaluated epoch is kept (learning
+    curve: a team with 10 labels would not have 148 more to select epochs on).
+    """
+    better = best is None or (row["val_acc"], -row["val_loss"]) > (best["val_acc"], -best["val_loss"])
+    if better or not select_best:
         return row, copy.deepcopy({k: v.detach().cpu() for k, v in module.state_dict().items()})
     return best, best_state
 
@@ -234,7 +253,7 @@ def run_experiment(cfg: ExperimentConfig, verbose: bool = True) -> dict:
 
     start = time.perf_counter()
     if linear_probe:
-        df = load_splits(cfg.data)
+        df = load_splits(cfg.data, cfg.seed)
         backbone, head = feature_extractor(model)
         features, feature_seconds = cached_features(cfg, backbone, device)
         data = {s: _feature_tensors(features, df[df["split"] == s], device) for s in ("train", "val", "test")}
@@ -242,13 +261,14 @@ def run_experiment(cfg: ExperimentConfig, verbose: bool = True) -> dict:
         head.reset_parameters()
         generator = torch.Generator().manual_seed(cfg.seed)
         optimizer = torch.optim.AdamW(head.parameters(), lr=cfg.train.lr, weight_decay=cfg.train.weight_decay)
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.train.epochs)
+        n_epochs = _n_epochs(cfg, len(data["train"][1]))
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=n_epochs)
         if verbose:
             _print_header(cfg, device, df, n_trainable, n_total,
                           f"linear probe, features {'cached' if feature_seconds == 0 else f'computed in {feature_seconds:.0f}s'}")
         start = time.perf_counter()
-        history, best, best_state = _train_linear_probe(cfg, head, data, criterion, optimizer, scheduler,
-                                                        generator, verbose)
+        history, best, best_state = _train_linear_probe(cfg, n_epochs, head, data, criterion, optimizer,
+                                                        scheduler, generator, verbose)
         train_seconds = time.perf_counter() - start
         head.load_state_dict(best_state)
         results = {s: _predict_features(head, *data[s]) for s in ("val", "test")}
@@ -257,25 +277,28 @@ def run_experiment(cfg: ExperimentConfig, verbose: bool = True) -> dict:
         model = backbone
     else:
         generator = set_seed(cfg.seed)
-        loaders, df = build_loaders(cfg.data, generator)
+        loaders, df = build_loaders(cfg.data, generator, cfg.seed)
         trainable = [p for p in model.parameters() if p.requires_grad]
         optimizer = torch.optim.AdamW(trainable, lr=cfg.train.lr, weight_decay=cfg.train.weight_decay)
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.train.epochs)
+        n_epochs = _n_epochs(cfg, len(loaders["train"].dataset))
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=n_epochs)
         use_amp = cfg.train.amp and device.type == "cuda"
         scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
         feature_seconds = None
         if verbose:
             _print_header(cfg, device, df, n_trainable, n_total, f"fine-tune ({cfg.model.finetune})")
         history, best, best_state = [], None, None
-        for epoch in range(1, cfg.train.epochs + 1):
+        for epoch in range(1, n_epochs + 1):
             lr = optimizer.param_groups[0]["lr"]
             train_loss, train_acc = train_one_epoch(model, loaders["train"], criterion, optimizer, scaler,
                                                     device, use_amp, memory_format)
-            val_probs, val_labels, val_loss = predict(model, loaders["val"], device, use_amp, memory_format)
             scheduler.step()
+            if not _is_eval_epoch(epoch, n_epochs):
+                continue
+            val_probs, val_labels, val_loss = predict(model, loaders["val"], device, use_amp, memory_format)
             history.append(_epoch_row(epoch, lr, train_loss, train_acc, val_loss,
                                       metrics.accuracy(val_labels, val_probs.argmax(1))))
-            best, best_state = _keep_best(history[-1], best, best_state, model)
+            best, best_state = _keep_best(history[-1], best, best_state, model, cfg.train.select_best)
             if verbose:
                 _print_epoch(history[-1])
         train_seconds = time.perf_counter() - start
@@ -305,6 +328,8 @@ def run_experiment(cfg: ExperimentConfig, verbose: bool = True) -> dict:
         "finetune": cfg.model.finetune,
         "seed": cfg.seed,
         "train_fraction": cfg.data.train_fraction,
+        "train_per_class": cfg.data.train_per_class,
+        "epochs_run": n_epochs,
         "n_train": int((df["split"] == "train").sum()),
         "params_total": n_total,
         "params_trainable": n_trainable,

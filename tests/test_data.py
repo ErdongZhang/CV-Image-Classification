@@ -83,8 +83,8 @@ def test_train_val_split_is_disjoint_stratified_and_deterministic(processed_dir)
 
 def test_subsample_is_stratified_nested_and_leaves_val_test_alone(processed_dir):
     df = splits(processed_dir)
-    small = subsample_train(df, 0.25, split_seed=1)
-    large = subsample_train(df, 0.5, split_seed=1)
+    small = subsample_train(df, 0.25, 1)
+    large = subsample_train(df, 0.5, 1)
 
     small_train = set(small.loc[small["split"] == "train", "path"])
     large_train = set(large.loc[large["split"] == "train", "path"])
@@ -101,3 +101,30 @@ def test_close_pair_with_different_species_is_not_a_duplicate(processed_dir):
     manifest.loc[manifest["path"] == TRAIN_DUPLICATE, "label"] = 2  # pretend a hash collision
     df = make_splits(manifest, val_fraction=0.2, split_seed=1)
     assert row(df, TRAIN_DUPLICATE)["group"] != row(df, "training/n1/n1_000.jpg")["group"]
+
+
+def train_paths(df):
+    return set(df.loc[df["split"] == "train", "path"])
+
+
+def test_per_class_subsets_are_exact_nested_and_seed_dependent(processed_dir):
+    df = splits(processed_dir)
+    one, five = subsample_train(df, 1.0, 7, per_class=1), subsample_train(df, 1.0, 7, per_class=5)
+    assert one[one["split"] == "train"].groupby("label").size().eq(1).all()
+    assert five[five["split"] == "train"].groupby("label").size().eq(5).all()
+    assert train_paths(one) < train_paths(five)
+    draws = {frozenset(train_paths(subsample_train(df, 1.0, s, per_class=5))) for s in range(5)}
+    assert len(draws) > 1  # different seeds label different photos
+
+
+def test_per_class_subsets_prefer_distinct_photos(processed_dir):
+    df = splits(processed_dir)
+    pair = df["path"].isin([TRAIN_DUPLICATE, "training/n1/n1_000.jpg"])
+    df.loc[pair, "split"] = "train"  # make sure the duplicate pair is in the train split
+    n1_train = df[(df["split"] == "train") & (df["label"] == 1)]
+    distinct = n1_train["group"].nunique()
+    assert distinct < len(n1_train)  # the duplicate pair is in train
+    for seed in range(10):
+        sub = subsample_train(df, 1.0, seed, per_class=distinct)
+        kept = sub[(sub["split"] == "train") & (sub["label"] == 1)]
+        assert kept["group"].nunique() == distinct

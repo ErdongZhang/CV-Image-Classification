@@ -180,17 +180,26 @@ def make_splits(manifest: pd.DataFrame, val_fraction: float, split_seed: int,
     return df
 
 
-def subsample_train(df: pd.DataFrame, fraction: float, split_seed: int) -> pd.DataFrame:
-    """Keep a nested, stratified `fraction` of the train split (val/test untouched)."""
+def subsample_train(df: pd.DataFrame, fraction: float, sample_seed: int, per_class: int = 0) -> pd.DataFrame:
+    """
+    Keep a stratified subset of the train split (val/test untouched).
+
+    `per_class > 0` keeps that many images per class, otherwise `fraction` of
+    each class. For a given `sample_seed`, smaller subsets are contained in
+    larger ones. Distinct photos come first, so a 2-per-class subset is never
+    two copies of the same photo.
+    """
     if not 0 < fraction <= 1:
         raise ValueError(f"train_fraction must be in (0, 1], got {fraction}")
-    if fraction == 1:
+    if per_class <= 0 and fraction == 1:
         return df
-    rng = np.random.default_rng(split_seed)
+    rng = np.random.default_rng(sample_seed)
     drop = []
-    for _, group in df[df["split"] == "train"].groupby("label"):
-        order = rng.permutation(group.index.to_numpy())
-        keep = max(1, math.ceil(fraction * len(order)))
+    for _, cls in df[df["split"] == "train"].groupby("label"):
+        shuffled = cls.loc[rng.permutation(cls.index.to_numpy())]
+        repeat = shuffled["group"].duplicated() if "group" in shuffled else pd.Series(False, index=shuffled.index)
+        order = np.concatenate([shuffled.index[~repeat], shuffled.index[repeat]])
+        keep = per_class if per_class > 0 else max(1, math.ceil(fraction * len(order)))
         drop.extend(order[keep:])
     return df.drop(index=drop)
 
@@ -235,11 +244,12 @@ class ImageDataset(Dataset):
         return self.transform(img), int(self.df.at[idx, "label"])
 
 
-def load_splits(cfg: DataConfig) -> pd.DataFrame:
+def load_splits(cfg: DataConfig, seed: int = 0) -> pd.DataFrame:
     """Manifest with the `split` column for this config (after train subsampling)."""
     df = make_splits(load_manifest(cfg.processed_dir), cfg.val_fraction, cfg.split_seed, cfg.dedup_max_distance)
     df = df[df["split"] != "excluded"]
-    return subsample_train(df, cfg.train_fraction, cfg.split_seed)
+    sample_seed = seed if cfg.resample_per_seed else cfg.split_seed
+    return subsample_train(df, cfg.train_fraction, sample_seed, cfg.train_per_class)
 
 
 def make_loader(df: pd.DataFrame, cfg: DataConfig, train: bool, generator: torch.Generator | None = None) -> DataLoader:
@@ -255,9 +265,9 @@ def make_loader(df: pd.DataFrame, cfg: DataConfig, train: bool, generator: torch
     )
 
 
-def build_loaders(cfg: DataConfig, generator: torch.Generator) -> tuple[dict[str, DataLoader], pd.DataFrame]:
+def build_loaders(cfg: DataConfig, generator: torch.Generator, seed: int = 0) -> tuple[dict[str, DataLoader], pd.DataFrame]:
     """DataLoaders for train / val / test plus the split table actually used."""
-    df = load_splits(cfg)
+    df = load_splits(cfg, seed)
     loaders = {split: make_loader(df[df["split"] == split], cfg, split == "train", generator)
                for split in ("train", "val", "test")}
     return loaders, df
