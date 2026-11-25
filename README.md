@@ -33,7 +33,7 @@ The four notebooks read saved results; they do not train anything.
 | [01 · Data audit](notebooks/01_data_audit.ipynb) | Can we trust the data and the scores? | perceptual hashing, threshold chosen by inspecting images, leakage by species |
 | [02 · Model selection](notebooks/02_model_selection.ipynb) | Which model should be deployed? | 5 seeds per model, paired McNemar tests, dedicated CPU/GPU latency benchmark, calibration error |
 | [03 · Label efficiency](notebooks/03_label_efficiency.ipynb) | How many photos must be labelled? | learning curve at 1–50 labels per species × 5 random draws, budget per accuracy target, learning-rate sensitivity check |
-| [04 · Human in the loop](notebooks/04_human_in_the_loop.ipynb) | How much can be automated, safely? | coverage–accuracy curves, three threshold-calibration strategies cross-checked on unseen photos, Clopper-Pearson pilot sizing, workload model, error analysis, Grad-CAM |
+| [04 · Automating species identification with an accuracy guarantee](notebooks/04_human_in_the_loop.ipynb) | How much can be automated, at a guaranteed accuracy? | coverage–accuracy curves, three threshold-calibration strategies cross-checked on unseen photos, Clopper-Pearson pilot sizing, workload model, error analysis, Grad-CAM |
 
 ### Data audit and evaluation protocol
 
