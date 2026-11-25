@@ -90,13 +90,13 @@ pip install -e .
 Download the dataset into `data/` (`data/training/`, `data/validation/`, `data/monkey_labels.txt`), then:
 
 ```bash
-python scripts/prepare_data.py          # resize once, hash, write data/processed/manifest.csv   (~1 min)
-python scripts/check_duplicates.py      # leakage report -> reports/duplicates.csv             (~30 s)
+python scripts/prepare_data.py          # resize once, hash, write data/processed/manifest.csv
+python scripts/check_duplicates.py      # leakage report -> reports/duplicates.csv
 python scripts/run_experiments.py       # 180 training runs: comparison, learning curve,
-                                        # learning-rate check; resumable                       (~70 min)
+                                        # learning-rate check; resumable
 jupyter nbconvert --execute --inplace notebooks/*.ipynb   # analyses; 04 writes reports/routing_policy.json
 python scripts/predict.py path/to/new/photos/ --output predictions.csv
-pytest                                   # 62 tests on a synthetic dataset (~1 min, CPU)
+pytest                                  # 62 tests on a synthetic dataset
 ```
 
 `predict.py` writes one row per photo: species, confidence, runner-up species and the routing decision (`auto` or `review`).
