@@ -62,3 +62,25 @@ def test_unreachable_accuracy_target_accepts_nothing():
     labels = np.array([1, 1])
     probs = one_hot(np.array([0, 0]))
     assert metrics.threshold_for_accuracy(probs, labels, target=0.99)["coverage"] == 0.0
+
+
+def test_lower_bound_is_below_observed_accuracy_and_tightens_with_n():
+    lb_small = metrics.accuracy_lower_bound(19, 20)
+    lb_large = metrics.accuracy_lower_bound(950, 1000)
+    assert lb_small < 0.95 and lb_large < 0.95
+    assert lb_large > lb_small
+    assert metrics.accuracy_lower_bound(0, 10) == 0.0
+
+
+@pytest.mark.parametrize("target,expected", [(0.95, 59), (0.98, 149), (0.99, 299)])
+def test_reviews_needed_to_certify_a_target(target, expected):
+    n = metrics.min_reviewed_to_certify(target)
+    assert n == expected
+    assert metrics.accuracy_lower_bound(n, n) >= target > metrics.accuracy_lower_bound(n - 1, n - 1)
+
+
+def test_conservative_threshold_needs_enough_evidence():
+    labels = np.zeros(100, dtype=int)
+    probs = one_hot(labels, conf=0.9)  # 100 confident, correct predictions
+    assert metrics.threshold_for_accuracy(probs, labels, 0.95, confidence=0.95)["coverage"] == 1.0
+    assert metrics.threshold_for_accuracy(probs, labels, 0.98, confidence=0.95)["coverage"] == 0.0  # needs 149

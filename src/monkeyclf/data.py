@@ -10,7 +10,7 @@ Split policy
   into groups. Close pairs with different species are hash collisions (checked
   by eye) and are not linked.
     - excluded: training images whose group contains a test image. Keeping
-      them would leak test answers into training (~20% of the official test
+      them would leak test answers into training (21.7% of the official test
       set has a copy in the official training set).
     - leaked:   test images that had such a copy. Results are reported on the
       full test set (comparable with published numbers) and on the clean
@@ -18,9 +18,10 @@ Split policy
 * train / val = stratified split of the remaining official `training/` images
   by duplicate group, so copies of one photo never end up on both sides
   (`val_fraction`, fixed `split_seed`: every run sees the same split).
-* `train_fraction < 1` keeps a stratified subset of the train split. Subsets are
-  nested (the 25% subset contains the 10% subset), which keeps learning-curve
-  points comparable.
+* Learning curve: `train_per_class = k` keeps k training photos per species
+  (`train_fraction < 1` keeps a share instead). For a given sampling seed the
+  subsets are nested (the 5-per-species subset contains the 2-per-species
+  one); `resample_per_seed` draws a different subset for every training seed.
 """
 from __future__ import annotations
 
@@ -50,6 +51,14 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 
 
 # ---------------------------------------------------------------- preparation
+def resize_short_side(img: Image.Image, short_side: int) -> Image.Image:
+    """RGB copy resized (bicubic) so the shorter side is `short_side`; used for training and inference."""
+    img = img.convert("RGB")
+    scale = short_side / min(img.size)
+    size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
+    return img.resize(size, Image.Resampling.BICUBIC)
+
+
 def read_label_file(raw_dir: str | Path) -> pd.DataFrame:
     """Parse Kaggle's monkey_labels.txt (folder label -> species names, stated counts)."""
     df = pd.read_csv(Path(raw_dir) / "monkey_labels.txt", skipinitialspace=True)
@@ -89,11 +98,8 @@ def prepare_dataset(raw_dir: str | Path, processed_dir: str | Path, short_side: 
                 with Image.open(src) as img:
                     width, height = img.size
                     if not dst.exists():
-                        img = img.convert("RGB")
-                        scale = short_side / min(width, height)
-                        size = (max(1, round(width * scale)), max(1, round(height * scale)))
                         dst.parent.mkdir(parents=True, exist_ok=True)
-                        img.resize(size, Image.Resampling.BICUBIC).save(dst, quality=95)
+                        resize_short_side(img, short_side).save(dst, quality=95)
                 with Image.open(dst) as small:
                     phash = str(imagehash.phash(small))
                 rows.append({

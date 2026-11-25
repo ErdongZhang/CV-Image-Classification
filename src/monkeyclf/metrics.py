@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Callable
 
 import numpy as np
-from scipy.stats import binomtest
+from scipy.stats import beta, binomtest
 from sklearn.metrics import f1_score
 
 
@@ -90,15 +90,44 @@ def selective_curve(probs: np.ndarray, labels: np.ndarray) -> dict[str, np.ndarr
     }
 
 
-def threshold_for_accuracy(probs: np.ndarray, labels: np.ndarray, target: float) -> dict:
+def accuracy_lower_bound(n_correct, n, confidence: float = 0.95):
+    """
+    One-sided Clopper-Pearson lower bound on accuracy from `n_correct` of `n`.
+
+    "With 95% confidence the true accuracy is at least this." Works on arrays.
+    """
+    n_correct, n = np.asarray(n_correct), np.asarray(n)
+    bound = beta.ppf(1 - confidence, n_correct, n - n_correct + 1)
+    return np.where(n_correct > 0, np.nan_to_num(bound), 0.0)
+
+
+def min_reviewed_to_certify(target: float, confidence: float = 0.95) -> int:
+    """
+    Smallest number of error-free reviewed predictions whose accuracy lower
+    bound reaches `target` (n with target**n <= 1 - confidence). Any error
+    raises the number further.
+    """
+    return int(np.ceil(np.log(1 - confidence) / np.log(target)))
+
+
+def threshold_for_accuracy(probs: np.ndarray, labels: np.ndarray, target: float,
+                           confidence: float | None = None) -> dict:
     """
     Lowest confidence threshold whose accepted images reach `target` accuracy.
 
-    Choose it on validation data, then check it on test data with
-    `apply_threshold` - choosing on test would overstate the result.
+    Choose it on calibration data that resembles production, then check it on
+    other data with `apply_threshold` - checking on the same data would
+    overstate the result. With `confidence` (e.g. 0.95) the accepted images
+    must reach the target in the Clopper-Pearson lower bound, not just on
+    average: a conservative threshold that needs enough calibration data.
     """
     curve = selective_curve(probs, labels)
-    ok = np.flatnonzero(curve["accuracy"] >= target)
+    if confidence is None:
+        reached = curve["accuracy"]
+    else:
+        n = np.arange(1, len(labels) + 1)
+        reached = accuracy_lower_bound(np.round(curve["accuracy"] * n), n, confidence)
+    ok = np.flatnonzero(reached >= target)
     if len(ok) == 0:
         return {"threshold": 1.0, "coverage": 0.0, "accuracy": float("nan")}
     i = ok[-1]

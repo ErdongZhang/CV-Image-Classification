@@ -1,16 +1,17 @@
 """
 Training and evaluation of one experiment.
 
-`run_experiment(cfg)` trains a model, selects the best epoch on the validation
-split, evaluates once on the test split and writes everything needed for the
-analysis notebooks to `cfg.run_dir`:
+`run_experiment(cfg)` trains a model, keeps the best epoch on the validation
+split (or the last epoch with `train.select_best=false`), evaluates once on the
+test split and writes everything needed for the analysis notebooks to
+`cfg.run_dir`:
 
     config.yaml            resolved configuration
     history.csv            per-epoch loss / accuracy / learning rate
     metrics.json           summary metrics, timing, model size
     predictions_val.npz    softmax probabilities, labels and paths (val split)
     predictions_test.npz   same for the test split, plus `leaked` flags
-    train_files.csv        images used for training (differs per train_fraction)
+    train_files.csv        images used for training (depends on the subset and seed)
     best.pt                best weights of the full model (if train.save_checkpoint)
 
 Two training paths:

@@ -3,7 +3,7 @@ Experiment configuration.
 
 A run is fully described by an `ExperimentConfig`, loaded from a YAML file and
 optionally overridden from the command line with dotted keys, e.g.
-`model.name=resnet18 train.epochs=20 data.train_fraction=0.25`.
+`model.name=efficientnet_b0 train.epochs=20 data.train_per_class=10`.
 The resolved config is saved next to the run's results.
 """
 from __future__ import annotations

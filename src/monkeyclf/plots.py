@@ -31,6 +31,11 @@ MODEL_LABELS = {
     "efficientnet_b0": "EfficientNet-B0",
 }
 MODEL_ORDER = list(MODEL_COLORS)
+
+
+def species_label(name: str) -> str:
+    """Display name for a species code: 'white_headed_capuchin' -> 'White-headed capuchin'."""
+    return name.replace("_headed", "-headed").replace("_", " ").capitalize()
 FIGURE_DIR = Path("reports/figures")
 
 
@@ -55,12 +60,6 @@ def save(fig, name: str) -> Path:
     path = FIGURE_DIR / f"{name}.png"
     fig.savefig(path, bbox_inches="tight")
     return path
-
-
-def label_line_end(ax, x, y, text, color=INK, dy=0.0) -> None:
-    """Direct label at the right end of a line (text in ink, not the series colour)."""
-    ax.annotate(text, (x, y), xytext=(6, dy), textcoords="offset points",
-                va="center", ha="left", fontsize=9, color=color)
 
 
 def image_pairs(pairs, root: str | Path, titles=None, size: int = 220):

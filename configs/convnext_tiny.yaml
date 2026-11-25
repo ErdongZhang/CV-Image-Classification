@@ -1,4 +1,4 @@
-# Accuracy-ceiling candidate: modern CNN, fine-tuned (28.6M parameters)
+# Accuracy-ceiling candidate: modern CNN, fine-tuned (27.8M parameters with a 10-class head)
 name: convnext_tiny
 model:
   name: convnext_tiny

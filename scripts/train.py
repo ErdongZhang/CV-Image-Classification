@@ -1,10 +1,12 @@
 """
 Train one experiment (optionally for several seeds) and write results to runs/.
 
-    python scripts/train.py --config configs/resnet18.yaml
-    python scripts/train.py --config configs/resnet18.yaml --seeds 0 1 2
-    python scripts/train.py --config configs/resnet18.yaml \\
-        --set data.train_fraction=0.25 train.epochs=20 --name lc_resnet18_f0.25
+    python scripts/train.py --config configs/convnext_tiny.yaml
+    python scripts/train.py --config configs/convnext_tiny.yaml --seeds 0 1 2
+    python scripts/train.py --config configs/dinov2_vits14.yaml --name lc_dinov2_k5 \\
+        --set data.train_per_class=5 data.resample_per_seed=true train.min_steps=300 train.select_best=false
+
+For the full experiment grid use scripts/run_experiments.py.
 """
 import argparse
 

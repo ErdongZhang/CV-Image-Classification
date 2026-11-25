@@ -1,5 +1,5 @@
 """
-Run the phase-2 experiment grid. Finished runs (metrics.json present) are
+Run the experiment grid behind the analysis notebooks. Finished runs (metrics.json present) are
 skipped, so the script can be interrupted and restarted.
 
     python scripts/run_experiments.py                 # everything

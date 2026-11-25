@@ -3,7 +3,12 @@ import shutil
 
 import numpy as np
 import pytest
+import torch
 from PIL import Image
+
+# The test models are tiny; on a many-core machine the default thread count
+# spends more time synchronising than computing (about 19x slower under load).
+torch.set_num_threads(min(4, torch.get_num_threads()))
 
 FOLDERS = ["n0", "n1", "n2"]
 SPECIES = ["mantled_howler", "patas_monkey", "bald_uakari"]
