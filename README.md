@@ -10,6 +10,7 @@ A conservation team receives thousands of camera-trap photos and has experts ide
 | How many photos must be labelled? | **10–20 per species** reach 98–99% accuracy. With a tiny budget (1–5 per species) a frozen DINOv2 backbone is far ahead: 92% vs. 82% and 71% at 2 photos per species. |
 | How much can be automated? | **About 98% of incoming photos at a guaranteed 95% accuracy** with only 10 labels per species; essentially all of them at a guaranteed 98% with the full training set. Expert time in the example scenario drops from ~83 to ~2–4 hours a month. |
 | What does an accuracy promise cost? | An expert-reviewed pilot of **59 / 149 / 299 production photos** to certify 95% / 98% / 99% (95% confidence). Thresholds tuned on the validation split missed a 98% target in 24–30% of trials. |
+| What does adding a species cost? | **About 10 labelled photos of the new species (20 if it has a look-alike)**, trained with class weights; existing species are unaffected. Until it is labelled, the system files 42% of its photos under a look-alike's name automatically: confidence routing cannot catch a species it has never seen. |
 | Which model to deploy? | Accuracy does not separate the candidates with full data (99–100%). **On a CPU-only field device: EfficientNet-B0** (about 4× faster, 5–7× smaller). **On a server: DINOv2** (best-calibrated confidence, retrains in seconds). |
 
 ![Learning curve](reports/figures/03_learning_curve.png)
@@ -20,13 +21,14 @@ A conservation team receives thousands of camera-trap photos and has experts ide
 2. **Deploy with routing, not as a black box:** the model labels a photo only when its confidence clears a threshold; everything else goes to an expert. The deployed policy (`reports/routing_policy.json`) uses DINOv2 trained on all labels with a threshold that certifies 98% accuracy on a 213-photo pilot.
 3. **Calibrate that threshold on expert-reviewed photos from the cameras it will run on,** sized for the promise (149 photos for 98%), and recalibrate when cameras move to a new site.
 4. **Monitor after launch:** spot-check 1–2% of auto-labelled photos, track the share sent to review, and feed every expert decision back as a new label (the DINOv2 head retrains in seconds).
-5. **Choose the model by where it runs:** EfficientNet-B0 on a CPU-only device, DINOv2 on a server. Before relying on DINOv2 at new sites, validate it on a held-out site (its Grad-CAM maps are inconclusive, see below).
+5. **When a new species has to be recognised,** label about 10 photos of it (20 if it resembles a known species), retrain with class weights and recalibrate the threshold. Until then, spot-check more and watch for unusual counts of its look-alikes.
+6. **Choose the model by where it runs:** EfficientNet-B0 on a CPU-only device, DINOv2 on a server. Before relying on DINOv2 at new sites, validate it on a held-out site (its Grad-CAM maps are inconclusive, see below).
 
 ![Coverage vs. accuracy](reports/figures/04_coverage_accuracy.png)
 
 ## How the analysis was done
 
-The four notebooks read saved results; they do not train anything.
+The five notebooks read saved results; they do not train anything.
 
 | Notebook | Question | Main method |
 |---|---|---|
@@ -34,6 +36,7 @@ The four notebooks read saved results; they do not train anything.
 | [02 · Model selection](notebooks/02_model_selection.ipynb) | Which model should be deployed? | 5 seeds per model, paired McNemar tests, dedicated CPU/GPU latency benchmark, calibration error |
 | [03 · Label efficiency](notebooks/03_label_efficiency.ipynb) | How many photos must be labelled? | learning curve at 1–50 labels per species × 5 random draws, budget per accuracy target, learning-rate sensitivity check |
 | [04 · Automating species identification with an accuracy guarantee](notebooks/04_human_in_the_loop.ipynb) | How much can be automated, at a guaranteed accuracy? | coverage–accuracy curves, three threshold-calibration strategies cross-checked on unseen photos, Clopper-Pearson pilot sizing, workload model, error analysis, Grad-CAM |
+| [05 · Adding a new species](notebooks/05_new_species.ipynb) | How many labels does a new species need, and what happens before it is labelled? | each species in turn held out as "new", 0–50 labels × 5 draws, standard vs. class-weighted training, open-set test of confidence routing |
 
 ### Data audit and evaluation protocol
 
@@ -94,6 +97,7 @@ python scripts/prepare_data.py          # resize once, hash, write data/processe
 python scripts/check_duplicates.py      # leakage report -> reports/duplicates.csv
 python scripts/run_experiments.py       # 180 training runs: comparison, learning curve,
                                         # learning-rate check; resumable
+python scripts/new_species.py           # 700 linear-head trainings for notebook 05
 jupyter nbconvert --execute --inplace notebooks/*.ipynb   # analyses; 04 writes reports/routing_policy.json
 python scripts/predict.py path/to/new/photos/ --output predictions.csv
 pytest                                  # 62 tests on a synthetic dataset
@@ -124,9 +128,9 @@ src/monkeyclf/
   results.py     loading saved runs for analysis
   plots.py       shared chart style
   seed.py        reproducibility
-scripts/         prepare_data.py, check_duplicates.py, train.py, run_experiments.py, predict.py
+scripts/         prepare_data.py, check_duplicates.py, train.py, run_experiments.py, new_species.py, predict.py
 configs/         one YAML per candidate model
-notebooks/       01-04 analyses
+notebooks/       01-05 analyses
 reports/         figures, duplicate pairs, deployed routing policy
 tests/           pytest suite on a synthetic dataset
 ```
