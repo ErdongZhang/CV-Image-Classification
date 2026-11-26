@@ -19,8 +19,8 @@ import pandas as pd
 import torch
 from PIL import Image
 
-from .data import IMAGE_SUFFIXES, build_transforms, class_names, load_manifest, resize_short_side
-from .engine import load_run_model, resolve_device
+from .data import IMAGE_SUFFIXES, build_transforms, resize_short_side
+from .engine import load_run_model, resolve_device, run_class_names
 
 
 def load_policy(path: str | Path) -> dict:
@@ -50,7 +50,7 @@ def predict_images(run_dir: str | Path, images: list[str | Path], threshold: flo
     """One row per image: predicted species, confidence, runner-up and routing decision."""
     device = resolve_device(device)
     model, cfg = load_run_model(run_dir, device)
-    names = class_names(load_manifest(cfg.data.processed_dir))
+    names = run_class_names(run_dir, cfg)
     transform = build_transforms(cfg.data, train=False)
 
     rows = []

@@ -128,3 +128,17 @@ def test_per_class_subsets_prefer_distinct_photos(processed_dir):
         sub = subsample_train(df, 1.0, seed, per_class=distinct)
         kept = sub[(sub["split"] == "train") & (sub["label"] == 1)]
         assert kept["group"].nunique() == distinct
+
+
+def test_new_species_folder_gets_the_next_label(raw_dir, tmp_path):
+    # Plain sorting would put n10 between n1 and n2 and renumber n2
+    with open(raw_dir / "monkey_labels.txt", "a") as f:
+        f.write("n10   , latin_new\t , new_species                   , 2          , 1\r\n")
+    for sub, n in (("training", 2), ("validation", 1)):
+        d = raw_dir / sub / "n10"
+        d.mkdir()
+        for k in range(n):
+            Image.new("RGB", (64, 64), (k * 90, 30, 200)).save(d / f"n10_{k:03d}.jpg")
+    manifest = prepare_dataset(raw_dir, tmp_path / "with_n10", short_side=40)
+    assert class_names(manifest) == SPECIES + ["new_species"]
+    assert manifest.groupby("folder")["label"].first().to_dict() == {"n0": 0, "n1": 1, "n2": 2, "n10": 3}

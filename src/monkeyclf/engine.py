@@ -49,6 +49,8 @@ from .models import (
 )
 from .seed import configure_determinism, set_seed
 
+CLASSES_FILE = "classes.json"   # species names in output order, saved with every run
+
 
 def resolve_device(name: str) -> torch.device:
     if name == "auto":
@@ -242,6 +244,7 @@ def run_experiment(cfg: ExperimentConfig, verbose: bool = True) -> dict:
     save_config(cfg, run_dir / "config.yaml")
 
     names = class_names(load_manifest(cfg.data.processed_dir))
+    (run_dir / CLASSES_FILE).write_text(json.dumps(names, indent=2))
     set_seed(cfg.seed)
     model = build_model(cfg.model.name, len(names), cfg.model.pretrained, cfg.data.image_size)
     model = apply_finetune(model, cfg.model.finetune).to(device)
@@ -362,11 +365,26 @@ def _print_header(cfg, device, df, n_trainable, n_total, mode) -> None:
           f"trainable params {n_trainable:,} / {n_total:,}")
 
 
+def run_class_names(run_dir: str | Path, cfg: ExperimentConfig | None = None) -> list[str]:
+    """
+    Species names in the order of the model's outputs, as saved with the run.
+
+    The saved list keeps a trained model's predictions correct even after the
+    dataset changes (e.g. a species is added). Runs saved before the list was
+    stored fall back to the current manifest.
+    """
+    path = Path(run_dir) / CLASSES_FILE
+    if path.exists():
+        return json.loads(path.read_text())
+    cfg = cfg or load_config(Path(run_dir) / "config.yaml")
+    return class_names(load_manifest(cfg.data.processed_dir))
+
+
 def load_run_model(run_dir: str | Path, device: str | torch.device = "cpu") -> tuple[nn.Module, ExperimentConfig]:
     """Rebuild a trained model from a run directory (for Grad-CAM and error analysis)."""
     run_dir = Path(run_dir)
     cfg = load_config(run_dir / "config.yaml")
-    names = class_names(load_manifest(cfg.data.processed_dir))
+    names = run_class_names(run_dir, cfg)
     model = build_model(cfg.model.name, len(names), pretrained=False, image_size=cfg.data.image_size)
     model.load_state_dict(torch.load(run_dir / "best.pt", map_location="cpu"))
     return model.to(device).eval(), cfg

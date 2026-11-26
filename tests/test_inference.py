@@ -44,3 +44,15 @@ def test_find_images_rejects_other_files(tmp_path):
     (tmp_path / "notes.txt").write_text("x")
     with pytest.raises(ValueError):
         find_images([tmp_path / "notes.txt"])
+
+
+def test_saved_class_list_survives_a_changed_dataset(trained_run, processed_dir):
+    saved = json.loads((trained_run.run_dir / "classes.json").read_text())
+    assert saved == ["mantled_howler", "patas_monkey", "bald_uakari"]
+    images = find_images([processed_dir / "validation"])[:4]
+    before = predict_images(trained_run.run_dir, images, threshold=0.5, device="cpu")
+    # Renaming the species in the manifest must not change what the trained model reports
+    manifest = processed_dir / "manifest.csv"
+    manifest.write_text(manifest.read_text().replace("bald_uakari", "renamed").replace("patas_monkey", "other"))
+    after = predict_images(trained_run.run_dir, images, threshold=0.5, device="cpu")
+    assert before["species"].tolist() == after["species"].tolist()

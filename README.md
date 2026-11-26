@@ -101,7 +101,7 @@ pytest                                  # 62 tests on a synthetic dataset
 
 `predict.py` writes one row per photo: species, confidence, runner-up species and the routing decision (`auto` or `review`).
 
-Runs are deterministic for a given seed and hardware (seeded generators, deterministic cuDNN, fixed number of data-loading workers). Each run directory `runs/<name>/seed<k>/` holds the resolved config, per-epoch history, metrics (accuracy with bootstrap 95% CI, macro F1, calibration error, latency, size) and the softmax probabilities of every validation and test photo.
+Runs are deterministic for a given seed and hardware (seeded generators, deterministic cuDNN, fixed number of data-loading workers). Each run directory `runs/<name>/seed<k>/` holds the resolved config, the species list in model-output order, per-epoch history, metrics (accuracy with bootstrap 95% CI, macro F1, calibration error, latency, size) and the softmax probabilities of every validation and test photo.
 
 Single experiments can be run directly:
 

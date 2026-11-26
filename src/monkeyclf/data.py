@@ -28,6 +28,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -69,6 +70,11 @@ def read_label_file(raw_dir: str | Path) -> pd.DataFrame:
     return df.rename(columns={"label": "folder"})
 
 
+def folder_order(folder: str) -> list:
+    """Natural sort key: n0, n1, ..., n9, n10 (plain sorting would put n10 before n2)."""
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", folder)]
+
+
 def prepare_dataset(raw_dir: str | Path, processed_dir: str | Path, short_side: int = 256) -> pd.DataFrame:
     """
     Resize every image once (short side = `short_side`) and write a manifest.
@@ -87,7 +93,9 @@ def prepare_dataset(raw_dir: str | Path, processed_dir: str | Path, short_side: 
                 f"Delete the directory (or choose another one) to regenerate."
             )
     labels = read_label_file(raw_dir).set_index("folder")
-    folders = sorted(labels.index)
+    # Label = position in natural folder order, so adding a species folder (n10)
+    # appends a new label instead of renumbering the existing ones.
+    folders = sorted(labels.index, key=folder_order)
     rows = []
     for source, sub in SOURCE_DIRS.items():
         for label, folder in enumerate(folders):
