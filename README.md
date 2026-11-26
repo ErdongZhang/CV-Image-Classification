@@ -10,7 +10,7 @@ A conservation team receives thousands of camera-trap photos and has experts ide
 | How many photos must be labelled? | **10–20 per species** reach 98–99% accuracy. With a tiny budget (1–5 per species) a frozen DINOv2 backbone is far ahead: 92% vs. 82% and 71% at 2 photos per species. |
 | How much can be automated? | **About 98% of incoming photos at a guaranteed 95% accuracy** with only 10 labels per species; essentially all of them at a guaranteed 98% with the full training set. Expert time in the example scenario drops from ~83 to ~2–4 hours a month. |
 | What does an accuracy promise cost? | An expert-reviewed pilot of **59 / 149 / 299 production photos** to certify 95% / 98% / 99% (95% confidence). Thresholds tuned on the validation split missed a 98% target in 24–30% of trials. |
-| What does adding a species cost? | **About 10 labelled photos of the new species (20 if it has a look-alike)**, trained with class weights; existing species are unaffected. Until it is labelled, the system files 42% of its photos under a look-alike's name automatically: confidence routing cannot catch a species it has never seen. |
+| What does adding a species cost? | **About 10 labelled photos of it (20 if it looks like a known species)**; the other species are unaffected. Until it is labelled, the model files 42% of its photos under the wrong name without sending them to an expert, because it is confident about them. |
 | Which model to deploy? | Accuracy does not separate the candidates with full data (99–100%). **On a CPU-only field device: EfficientNet-B0** (about 4× faster, 5–7× smaller). **On a server: DINOv2** (best-calibrated confidence, retrains in seconds). |
 
 ![Learning curve](reports/figures/03_learning_curve.png)
