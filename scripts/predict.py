@@ -1,41 +1,28 @@
 """
-Identify the species on new photos and route each one: accepted automatically
-or sent to an expert, according to the routing policy chosen in
-notebooks/04_human_in_the_loop.ipynb.
+Screen a folder of photos: file known species automatically, send the rest to manual review.
 
-    python scripts/predict.py path/to/photos/ --output predictions.csv
-    python scripts/predict.py img1.jpg img2.jpg --threshold 0.9   # override the policy
+    python scripts/predict.py path/to/photos [--output predictions.csv] [--model models/screening_model.pt]
+
+Writes one row per photo: decision, species, reason for review, scores.
 """
 import argparse
 
-from monkeyclf.inference import find_images, load_policy, predict_images
+from monkeyclf.pipeline import MODEL_PATH, REVIEW, ScreeningModel, predict_folder
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("inputs", nargs="+", help="image files and/or folders")
-    parser.add_argument("--policy", default="reports/routing_policy.json",
-                        help="JSON with run_dir and threshold (written by notebook 04)")
-    parser.add_argument("--run", help="override the policy's run directory")
-    parser.add_argument("--threshold", type=float, help="override the policy's confidence threshold")
+    parser = argparse.ArgumentParser(description="Screen a folder of photos.")
+    parser.add_argument("photo_dir")
     parser.add_argument("--output", default="predictions.csv")
-    parser.add_argument("--device", default="auto")
+    parser.add_argument("--model", default=str(MODEL_PATH))
     args = parser.parse_args()
 
-    policy = load_policy(args.policy) if (args.run is None or args.threshold is None) else {}
-    run_dir = args.run or policy["run_dir"]
-    threshold = args.threshold if args.threshold is not None else policy["threshold"]
-
-    images = find_images(args.inputs)
-    if not images:
-        parser.error("no images found")
-    result = predict_images(run_dir, images, threshold, args.device)
-    result.to_csv(args.output, index=False)
-
-    auto = result["decision"].eq("auto")
-    print(f"{len(result)} photos -> {auto.sum()} identified automatically ({auto.mean():.0%}), "
-          f"{(~auto).sum()} sent to expert review | model {run_dir}, threshold {threshold:.3f}")
-    print(f"Saved to {args.output}")
+    result = predict_folder(ScreeningModel.load(args.model), args.photo_dir)
+    result.to_csv(args.output, index=False, float_format="%.4f")
+    review = result["decision"].eq(REVIEW)
+    print(f"{len(result)} photos: {(~review).sum()} filed automatically, {review.sum()} sent to manual review "
+          f"({(~review).mean():.1%} of manual review saved)")
+    print(f"Details: {args.output}")
 
 
 if __name__ == "__main__":

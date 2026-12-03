@@ -1,136 +1,110 @@
-# Camera-Trap Species Identification: How Much Can Be Automated?
+# Monkey species identification with unknown-species screening
 
-A conservation team receives thousands of camera-trap photos and has experts identify the species in each one by hand. This case study works out how much of that work a model can take over safely: **how many photos must be labelled to train it, how many incoming photos it can label on its own at a guaranteed accuracy, and which model to deploy**. It runs end to end, from a data audit to a deployable routing script, on the Kaggle [10 Monkey Species](https://www.kaggle.com/datasets/slothkong/10-monkey-species) dataset (1,369 photos, 10 primate species).
+A wildlife monitoring team identifies the monkey species in every photo by hand. This project measures **how much of that manual review a model can take over**: the share of photos that no longer need a person to look at them, while photos of species the model does not know are still sent to review instead of being filed under a wrong name.
 
-## Results at a glance
+## Three model generations
 
-| Question | Answer |
-|---|---|
-| Can the official benchmark be trusted? | **No: 21.7% of its test photos (59 / 272) also appear in its training set.** All results here use a de-duplicated split. |
-| How many photos must be labelled? | **10–20 per species** reach 98–99% accuracy. With a tiny budget (1–5 per species) a frozen DINOv2 backbone is far ahead: 92% vs. 82% and 71% at 2 photos per species. |
-| How much can be automated? | **About 98% of incoming photos at a guaranteed 95% accuracy** with only 10 labels per species; essentially all of them at a guaranteed 98% with the full training set. Expert time in the example scenario drops from ~83 to ~2–4 hours a month. |
-| What does an accuracy promise cost? | An expert-reviewed pilot of **59 / 149 / 299 production photos** to certify 95% / 98% / 99% (95% confidence). Thresholds tuned on the validation split missed a 98% target in 24–30% of trials. |
-| What does adding a species cost? | **About 10 labelled photos of it (20 if it looks like a known species)**; the other species are unaffected. Until it is labelled, the model files 42% of its photos under the wrong name without sending them to an expert, because it is confident about them. |
-| Which model to deploy? | Accuracy does not separate the candidates with full data (99–100%). **On a CPU-only field device: EfficientNet-B0** (about 4× faster, 5–7× smaller). **On a server: DINOv2** (best-calibrated confidence, retrains in seconds). |
-
-![Learning curve](reports/figures/03_learning_curve.png)
-
-## Recommendation
-
-1. **Label 10–20 varied photos per species** (more varied matters: at 1–2 per species, an unlucky draw costs up to 19 points of accuracy).
-2. **Deploy with routing, not as a black box:** the model labels a photo only when its confidence clears a threshold; everything else goes to an expert. The deployed policy (`reports/routing_policy.json`) uses DINOv2 trained on all labels with a threshold that certifies 98% accuracy on a 213-photo pilot.
-3. **Calibrate that threshold on expert-reviewed photos from the cameras it will run on,** sized for the promise (149 photos for 98%), and recalibrate when cameras move to a new site.
-4. **Monitor after launch:** spot-check 1–2% of auto-labelled photos, track the share sent to review, and feed every expert decision back as a new label (the DINOv2 head retrains in seconds).
-5. **When a new species has to be recognised,** label about 10 photos of it (20 if it resembles a known species), retrain with class weights and recalibrate the threshold. Until then, spot-check more and watch for unusual counts of its look-alikes.
-6. **Choose the model by where it runs:** EfficientNet-B0 on a CPU-only device, DINOv2 on a server. Before relying on DINOv2 at new sites, validate it on a held-out site (its Grad-CAM maps are inconclusive, see below).
-
-![Coverage vs. accuracy](reports/figures/04_coverage_accuracy.png)
-
-## How the analysis was done
-
-The five notebooks read saved results; they do not train anything.
-
-| Notebook | Question | Main method |
+| Generation | Model | What happens to a photo of an unknown species |
 |---|---|---|
-| [01 · Data audit](notebooks/01_data_audit.ipynb) | Can we trust the data and the scores? | perceptual hashing, threshold chosen by inspecting images, leakage by species |
-| [02 · Model selection](notebooks/02_model_selection.ipynb) | Which model should be deployed? | 5 seeds per model, paired McNemar tests, dedicated CPU/GPU latency benchmark, calibration error |
-| [03 · Label efficiency](notebooks/03_label_efficiency.ipynb) | How many photos must be labelled? | learning curve at 1–50 labels per species × 5 random draws, budget per accuracy target, learning-rate sensitivity check |
-| [04 · Automating species identification with an accuracy guarantee](notebooks/04_human_in_the_loop.ipynb) | How much can be automated, at a guaranteed accuracy? | coverage–accuracy curves, three threshold-calibration strategies cross-checked on unseen photos, Clopper-Pearson pilot sizing, workload model, error analysis, Grad-CAM |
-| [05 · Adding a new species](notebooks/05_new_species.ipynb) | How many labels does a new species need, and what happens before it is labelled? | each species in turn held out as "new", 0–50 labels × 5 draws, standard vs. class-weighted training, open-set test of confidence routing |
+| 1 | 10-species classifier (frozen DINOv2 + linear layer) | gets one of the 10 names: a wrong record |
+| 2 | gate (known / unknown) + the 10-species classifier | the gate sends it to manual review |
+| 3 | gate + an 11-class classifier (10 species + unknown) | the gate or the classifier sends it to review |
 
-### Data audit and evaluation protocol
+## Key results
 
-Every photo gets a 64-bit perceptual hash. Pairs within Hamming distance 12 and of the same species turned out, on inspection, to be the same photo re-cropped or re-watermarked; distance 14 was mostly different photos, and the two close pairs with different species were hash collisions.
+**Data.** 21.7% of the Kaggle test photos (59 of 272) had a near-identical photo in the training folder. The 65 matching training photos were removed, and near-identical photos are always kept on one side of every split (notebook 01).
 
-![Leakage by species](reports/figures/01_leakage_by_species.png)
+**Generation 1: choosing the classifier.** Averages over 5 seeds on the 272 test photos: DINOv2 + linear layer reaches 100.0% accuracy (0 wrong), ConvNeXt-Tiny 99.3% (1.8 wrong). DINOv2 was chosen because it is at least as accurate with only a linear layer trained, and the gate and the 11-class classifier reuse the same frozen features (notebook 02).
 
-| Split | Photos | Used for |
-|---|---:|---|
-| Training | 884 | training |
-| Validation | 148 | choosing the best epoch (full-data runs) and learning rate; one of the threshold strategies compared |
-| Test, full | 272 | final evaluation only; the official Kaggle validation folder, unchanged |
-| Test, clean | 213 | the test photos without a copy in the training data; the headline metric |
-| Removed | 65 | training photos that copy a test photo |
+**Generations 2 and 3: species the model has never seen.** Tested with each of the 7 new species held out in turn (35 runs):
 
-Train and validation are split by duplicate group, so copies of one photo never sit on both sides. The label file shipped with the dataset is also wrong: its "Train Images" column counts training plus validation photos.
+| | Gen 2 · gate + 10 classes | Gen 3 · gate + 11 classes |
+|---|---:|---:|
+| Unseen-species photos sent to review | 72.0% | **77.9%** |
+| Known photos sent to review | 6.1% | 6.2% |
+| Known photos filed under the right species | 93.9% | 93.8% |
 
-### Candidate models
+The gate threshold was set so that 95% of the known *validation* photos pass; on the test photos 93.9% pass, slightly below the 95% target. The second check catches 20.2% of the photos the gate misses at almost no cost. Misses concentrate on look-alike species: only 27–29% of baboon photos are caught, against 94–97% of François' langur photos.
 
-Each candidate stands for one business trade-off; ImageNet-era models such as AlexNet or VGG were not considered.
+**Business result: manual review saved** (share of photos nobody needs to look at; before the model, every photo was reviewed by hand):
 
-| Model | Trade-off | Training | Parameters |
-|---|---|---|---:|
-| EfficientNet-B0 | deployment cost (edge device) | fine-tune, early stages frozen (98% of weights trained) | 4.0M |
-| ConvNeXt-Tiny | accuracy ceiling | fine-tune, early stages frozen (96% of weights trained) | 27.8M |
-| DINOv2 ViT-S/14 | labelling cost | self-supervised backbone frozen, linear head on cached features | 21.6M (3,850 trained) |
+| Other species in the batch | Gen 1 | Gen 2 | Gen 3 |
+|---|---:|---:|---:|
+| 0% | 100.0% (0 wrong per 1,000) | 93.9% (0) | 93.8% (0) |
+| 10% | 100.0% (100) | 87.3% (28) | 86.6% (22) |
+| 20% | 100.0% (200) | 80.7% (56) | **79.5% (44)** |
+| 30% | 100.0% (300) | 74.1% (84) | 72.3% (66) |
 
-![Deployment cost](reports/figures/02_deployment_cost.png)
+Generation 1 removes all manual review but files every photo of another species under a wrong name. Generation 3 still removes 72–94% of manual review and cuts wrong records by 78% (notebook 04). Every remaining wrong record is a photo of another species; no known test photo was filed under a wrong name.
 
-### Experimental design choices
+## Use the model
 
-- **Several seeds, not one run.** Every configuration runs with 5 seeds; results are reported as mean ± standard deviation, and model pairs are compared with McNemar's paired test.
-- **Learning curve that a small team could reproduce.** Each seed labels a *different* random subset (so the spread includes which photos were labelled), tiny subsets still get at least 300 optimiser steps, and the *last* epoch is kept: a team with 10 labels per species would not have a large validation set to pick epochs on.
-- **Robustness before conclusions.** Where two models were within 1–2 points, both were rerun at ×1/3 and ×3 their default learning rate, with the decision rule fixed in advance. The small-budget ranking held; at 10 per species the two leaders are tied.
-- **Thresholds judged on photos they were not chosen on.** The clean test set is split in half 20 times per seed: one half calibrates, the other half checks.
-
-### Limitations
-
-- The photos are curated stock images of ten visually distinct species, not raw camera-trap frames (night infrared, motion blur, partial animals). Expect the learning curve to shift right and coverage to drop until the system is calibrated on real camera data; the shape of the trade-offs and the model ranking are the transferable result.
-- Perceptual hashing finds re-crops and re-watermarks, not different shots of the same animal seconds apart; some leakage may remain.
-- DINOv2 was pretrained on 142M web images, some possibly including these stock photos, which would flatter its few-shot accuracy.
-- Latency was measured on a single development machine; a real edge device needs its own benchmark, ideally after export and quantisation.
-- Grad-CAM shows the CNNs attending to the animal's diagnostic features; for DINOv2 the maps are distorted by known background artefact tokens, so they neither confirm nor rule out background reliance.
-- Workload figures rest on stated assumptions (10,000 photos a month, 30 seconds per expert label, 2% spot checks).
-
-## Reproducing the results
+The final model is generation 3, saved in `models/screening_model.pt`. Run it on any folder of photos:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu132
-pip install -e .
+python scripts/predict.py path/to/photos --output predictions.csv
 ```
 
-Download the dataset into `data/` (`data/training/`, `data/validation/`, `data/monkey_labels.txt`), then:
+`predictions.csv` has one row per photo:
 
-```bash
-python scripts/prepare_data.py          # resize once, hash, write data/processed/manifest.csv
-python scripts/check_duplicates.py      # leakage report -> reports/duplicates.csv
-python scripts/run_experiments.py       # 180 training runs: comparison, learning curve,
-                                        # learning-rate check; resumable
-python scripts/new_species.py           # 700 linear-head trainings for notebook 05
-jupyter nbconvert --execute --inplace notebooks/*.ipynb   # analyses; 04 writes reports/routing_policy.json
-python scripts/predict.py path/to/new/photos/ --output predictions.csv
-pytest                                  # 62 tests on a synthetic dataset
-```
+| Column | Meaning |
+|---|---|
+| `decision` | `filed automatically` or `manual review` |
+| `species` | the species name, only for filed photos |
+| `reason` | why a photo goes to review: the gate, the classifier, or a file that cannot be read |
+| `gate_unknown_score`, `classifier_score` | the gate's unknown score and the classifier's highest score |
 
-`predict.py` writes one row per photo: species, confidence, runner-up species and the routing decision (`auto` or `review`).
+The final model learns "unknown" from all 7 new species, so it cannot be tested on a species it has never seen. The results above, from the leave-one-species-out runs, are the estimate for that case.
 
-Runs are deterministic for a given seed and hardware (seeded generators, deterministic cuDNN, fixed number of data-loading workers). Each run directory `runs/<name>/seed<k>/` holds the resolved config, the species list in model-output order, per-epoch history, metrics (accuracy with bootstrap 95% CI, macro F1, calibration error, latency, size) and the softmax probabilities of every validation and test photo.
+## Notebooks
 
-Single experiments can be run directly:
-
-```bash
-python scripts/train.py --config configs/convnext_tiny.yaml --seeds 0 1 2
-python scripts/train.py --config configs/dinov2_vits14.yaml --name lc_dinov2_k5 \
-    --set data.train_per_class=5 data.resample_per_seed=true train.min_steps=300 train.select_best=false
-```
+| Notebook | Content |
+|---|---|
+| [01 · Data](notebooks/01_data.ipynb) | train/test overlap in the Kaggle data, the splits, the 7 new species used as "unknown" photos |
+| [02 · Generation 1](notebooks/02_gen1_classifier.ipynb) | DINOv2 vs ConvNeXt-Tiny for the 10 known species |
+| [03 · Generations 2 and 3](notebooks/03_gen2_gen3.ipynb) | the gate, the 11-class second check, tested on species the models never saw |
+| [04 · Business result](notebooks/04_business_results.ipynb) | manual review saved and wrong records when 0–30% of a batch shows other species |
 
 ## Project structure
 
+```text
+monkey_classification/
+├── notebooks/            the four notebooks above, with their outputs
+├── src/monkeyclf/
+│   ├── data.py           photos, near-duplicate groups, data splits
+│   ├── features.py       DINOv2 features, computed once and cached
+│   ├── models.py         linear heads (classifiers and gate), ConvNeXt-Tiny
+│   ├── screening.py      generations 2 and 3, batch scenarios
+│   ├── pipeline.py       the final model: train, save, load, screen a folder
+│   └── plots.py          chart style
+├── scripts/
+│   ├── prepare_data.py   resizes the photos and writes the manifests
+│   ├── train.py          trains and saves the final model
+│   └── predict.py        screens a folder of new photos
+├── models/               the saved final model
+├── tests/                checks of the splits, the screening logic and the pipeline
+├── results/
+│   ├── gen1/             generation-1 results per model and seed
+│   ├── screening/        generation 2 and 3 predictions per photo, business results
+│   └── figures/          charts saved by the notebooks
+├── data/                 not in git
+│   ├── raw/              kaggle/ and new_species/: original photos
+│   └── processed/        kaggle/ and new_species/: resized photos and manifests
+└── cache/features/       not in git: cached DINOv2 features
 ```
-src/monkeyclf/
-  config.py      experiment configuration (YAML + key=value overrides)
-  data.py        resizing, perceptual hashes, de-duplication, splits, subsampling, data loaders
-  models.py      candidate models, fine-tuning strategies, Grad-CAM target layers
-  engine.py      training (fine-tuning and cached-feature linear probe), evaluation, run artifacts
-  metrics.py     bootstrap CI, McNemar test, calibration error, coverage/accuracy, Clopper-Pearson thresholds
-  inference.py   preprocessing and routing for new photos
-  results.py     loading saved runs for analysis
-  plots.py       shared chart style
-  seed.py        reproducibility
-scripts/         prepare_data.py, check_duplicates.py, train.py, run_experiments.py, new_species.py, predict.py
-configs/         one YAML per candidate model
-notebooks/       01-05 analyses
-reports/         figures, duplicate pairs, deployed routing policy
-tests/           pytest suite on a synthetic dataset
+
+## Reproduce
+
+Data: Kaggle's [10 Monkey Species](https://www.kaggle.com/datasets/slothkong/10-monkey-species) (`training/`, `validation/`, `monkey_labels.txt` in `data/raw/kaggle/`) and the cleaned new-species photos in `data/raw/new_species/`.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu132
+pip install -e .
+
+python scripts/prepare_data.py
+python scripts/train.py
+jupyter nbconvert --execute --inplace notebooks/*.ipynb
+pytest
 ```

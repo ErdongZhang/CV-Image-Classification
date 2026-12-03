@@ -1,146 +1,176 @@
 """
-Candidate models and fine-tuning strategies.
+Models of the three generations.
 
-Each candidate represents one trade-off the business cares about:
+* fit_linear_head: a linear layer on frozen DINOv2 features. With 10 outputs it is the
+  generation-1 classifier, with 2 outputs the generation-2 gate (known / unknown), with
+  11 outputs the generation-3 classifier (10 species + unknown).
+* train_convnext: ConvNeXt-Tiny, partly fine-tuned; the generation-1 comparison model.
 
-=================  =======================  ==================================
-name               trade-off                source
-=================  =======================  ==================================
-efficientnet_b0    deployment cost (edge)   torchvision, ImageNet-1k
-convnext_tiny      accuracy ceiling         torchvision, ImageNet-1k
-dinov2_vits14      labelling cost           timm, DINOv2 self-supervised
-=================  =======================  ==================================
-
-Fine-tuning strategies
-----------------------
-head     train only the new classification layer (backbone frozen)
-partial  freeze the early half of the backbone's stages (stem and first
-         stages: generic low-level features), train the rest + head.
-         Early stages hold few parameters, so most weights are still
-         trained (EfficientNet-B0 98%, ConvNeXt-Tiny 96%); runs record the
-         exact share in metrics.json (params_trainable / params_total).
-full     train everything
+Epoch choice: the generation-1 classifiers keep the epoch with the highest validation
+accuracy (ties: lower validation loss). The gate and the 11-class head keep the last epoch:
+the validation photos show only known species, so they cannot tell which epoch catches
+unknown photos best.
 """
 from __future__ import annotations
 
-from typing import Callable
+import copy
+import os
+import random
 
-import timm
+import numpy as np
+import pandas as pd
 import torch
 import torch.nn as nn
 import torchvision
 
-TIMM_MODELS = {
-    # short name -> timm model name
-    "dinov2_vits14": "vit_small_patch14_dinov2.lvd142m",
-}
-TORCHVISION_MODELS = {"efficientnet_b0", "convnext_tiny"}
+from .data import make_loader
 
 
-def build_model(name: str, num_classes: int, pretrained: bool = True, image_size: int = 224) -> nn.Module:
-    if name in TIMM_MODELS:
-        return timm.create_model(TIMM_MODELS[name], pretrained=pretrained, num_classes=num_classes,
-                                 img_size=image_size)
-    if name in TORCHVISION_MODELS:
-        model = torchvision.models.get_model(name, weights="DEFAULT" if pretrained else None)
-        last = model.classifier[-1]
-        model.classifier[-1] = nn.Linear(last.in_features, num_classes)
-        return model
-    raise ValueError(f"Unknown model {name!r}; choose from {sorted(TIMM_MODELS) + sorted(TORCHVISION_MODELS)}")
+def _validation_scores(probs: np.ndarray, labels: np.ndarray) -> tuple[float, float]:
+    """Validation accuracy and loss (cross-entropy) from softmax probabilities."""
+    accuracy = float((probs.argmax(1) == labels).mean())
+    loss = float(-np.log(np.clip(probs[np.arange(len(labels)), labels], 1e-12, None)).mean())
+    return accuracy, loss
 
 
-def is_vit(model: nn.Module) -> bool:
-    return hasattr(model, "blocks") and hasattr(model, "patch_embed")
+def _is_better(accuracy: float, loss: float, best: dict | None) -> bool:
+    """Best epoch = highest validation accuracy; ties go to the lower validation loss."""
+    return best is None or (accuracy, -loss) > (best["validation accuracy"], -best["validation loss"])
 
 
-def head_module(model: nn.Module) -> nn.Linear:
-    if hasattr(model, "get_classifier"):     # timm
-        return model.get_classifier()
-    return model.classifier[-1]               # torchvision EfficientNet / ConvNeXt
+def configure_determinism() -> None:
+    """Deterministic GPU kernels, so a seed always gives the same model. Call before CUDA starts."""
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    torch.use_deterministic_algorithms(True, warn_only=True)
 
 
-def set_head(model: nn.Module, head: nn.Module) -> None:
-    if hasattr(model, "get_classifier"):
-        model.head = head
-    else:
-        model.classifier[-1] = head
+def set_seed(seed: int) -> torch.Generator:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    return torch.Generator().manual_seed(seed)
 
 
-def _backbone_first_half(model: nn.Module) -> list:
-    if is_vit(model):
-        blocks = list(model.blocks)
-        return [model.patch_embed, *blocks[: len(blocks) // 2]]
-    features = model.features
-    return list(features[: len(features) // 2])
+# ----------------------------------------------------- heads on DINOv2 features
+def fit_linear_head(x: np.ndarray, y: np.ndarray, n_classes: int, seed: int, device: torch.device,
+                    class_weighted: bool = False, epochs: int = 100, lr: float = 1e-3,
+                    weight_decay: float = 1e-4, batch_size: int = 32,
+                    x_val: np.ndarray | None = None, y_val: np.ndarray | None = None) -> nn.Linear:
+    """
+    Linear layer 384 features -> n_classes, trained with cross-entropy, AdamW and a cosine
+    learning-rate schedule. `class_weighted` weights each class by n_photos / (n_classes * n_in_class),
+    so a small class (the unknown photos) counts as much in the loss as a large one.
+
+    With validation photos (x_val, y_val) the weights of the best epoch are kept and the head
+    gets `best_epoch` and `history` (validation accuracy and loss per epoch); otherwise the last epoch.
+    """
+    torch.manual_seed(seed)                                   # initial weights
+    generator = torch.Generator().manual_seed(seed)           # batch order
+    x = torch.as_tensor(x, dtype=torch.float32, device=device)
+    y = torch.as_tensor(y, dtype=torch.long, device=device)
+    weight = None
+    if class_weighted:
+        counts = torch.bincount(y, minlength=n_classes).float()
+        weight = counts.sum() / (n_classes * counts)
+    criterion = nn.CrossEntropyLoss(weight=weight)
+    head = nn.Linear(x.shape[1], n_classes).to(device)
+    optimizer = torch.optim.AdamW(head.parameters(), lr=lr, weight_decay=weight_decay)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    history, best = [], None
+    for epoch in range(1, epochs + 1):
+        head.train()
+        order = torch.randperm(len(y), generator=generator).to(device)
+        for start in range(0, len(order), batch_size):
+            idx = order[start:start + batch_size]
+            optimizer.zero_grad(set_to_none=True)
+            criterion(head(x[idx]), y[idx]).backward()
+            optimizer.step()
+        scheduler.step()
+        if x_val is not None:
+            accuracy, loss = _validation_scores(predict_proba(head, x_val, device), np.asarray(y_val))
+            history.append({"epoch": epoch, "validation accuracy": accuracy, "validation loss": loss})
+            if _is_better(accuracy, loss, best):
+                best = {**history[-1], "state": copy.deepcopy(head.state_dict())}
+    if best is not None:
+        head.load_state_dict(best["state"])
+        head.best_epoch, head.history = best["epoch"], pd.DataFrame(history)
+    return head.eval()
 
 
-def apply_finetune(model: nn.Module, strategy: str) -> nn.Module:
-    """Set `requires_grad` according to the fine-tuning strategy."""
-    if strategy not in ("head", "partial", "full"):
-        raise ValueError(f"Unknown fine-tuning strategy: {strategy!r} (use head, partial or full)")
-    for p in model.parameters():
-        p.requires_grad = strategy != "head"
-    if strategy == "head":
-        for p in head_module(model).parameters():
-            p.requires_grad = True
-    elif strategy == "partial":
-        for module in _backbone_first_half(model):
-            for p in module.parameters():
-                p.requires_grad = False
-        if is_vit(model):  # embeddings belong to the frozen early part
-            for p in (model.cls_token, model.pos_embed):
-                p.requires_grad = False
+@torch.no_grad()
+def predict_proba(head: nn.Linear, x: np.ndarray, device: torch.device) -> np.ndarray:
+    """Softmax probabilities, one row per photo."""
+    logits = head(torch.as_tensor(x, dtype=torch.float32, device=device))
+    return torch.softmax(logits, dim=1).cpu().numpy()
+
+
+# ------------------------------------------------------------- ConvNeXt-Tiny
+def build_convnext(n_classes: int) -> nn.Module:
+    """ImageNet ConvNeXt-Tiny with a new last layer; stem and stages 1-2 frozen, stages 3-4 trained."""
+    model = torchvision.models.convnext_tiny(weights="DEFAULT")
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, n_classes)
+    for block in model.features[: len(model.features) // 2]:   # stem, stage 1, downsample, stage 2
+        for p in block.parameters():
+            p.requires_grad = False
     return model
 
 
-def freeze_norm_statistics(model: nn.Module) -> None:
+@torch.no_grad()
+def _predict_images(model: nn.Module, loader, device: torch.device) -> np.ndarray:
+    model.eval()
+    probs = []
+    for images, _ in loader:
+        with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
+            logits = model(images.to(device, memory_format=torch.channels_last))
+        probs.append(torch.softmax(logits.float(), dim=1).cpu().numpy())
+    return np.concatenate(probs)
+
+
+def train_convnext(train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame, root, n_classes: int,
+                   seed: int, device: torch.device, epochs: int = 15, lr: float = 1e-4,
+                   weight_decay: float = 1e-4, batch_size: int = 32, num_workers: int = 2) -> dict:
     """
-    Put BatchNorm layers whose parameters are frozen into eval mode.
-
-    Call after `model.train()`. Otherwise frozen layers would still update their
-    running mean/variance from the new data, silently changing the frozen
-    backbone. (LayerNorm has no running statistics.)
+    Fine-tune ConvNeXt-Tiny (augmented training photos, mixed precision on the GPU) and keep the
+    weights of the best validation epoch. Returns test probabilities, the best epoch, and
+    validation accuracy and loss per epoch.
     """
-    for module in model.modules():
-        if isinstance(module, nn.modules.batchnorm._BatchNorm):
-            params = list(module.parameters())
-            if params and not any(p.requires_grad for p in params):
-                module.eval()
-
-
-def feature_extractor(model: nn.Module) -> tuple[nn.Module, nn.Linear]:
-    """Split into (backbone returning pooled features, linear head) for feature caching."""
-    head = head_module(model)
-    set_head(model, nn.Identity())
-    return model, head
-
-
-# ------------------------------------------------------------------ Grad-CAM
-def gradcam_target_layer(model: nn.Module) -> nn.Module:
-    """
-    Layer whose activations Grad-CAM explains, for use with pytorch-grad-cam:
-
-        GradCAM(model=model, target_layers=[gradcam_target_layer(model)],
-                reshape_transform=gradcam_reshape_transform(model))
-    """
-    if is_vit(model):
-        return model.blocks[-1].norm1
-    return model.features[-1]
-
-
-def gradcam_reshape_transform(model: nn.Module) -> Callable | None:
-    """ViT outputs a token sequence; drop the CLS token and lay patches out on their grid."""
-    if not is_vit(model):
-        return None
-    height, width = model.patch_embed.grid_size
-    n_prefix = model.num_prefix_tokens
-
-    def reshape(tokens: torch.Tensor) -> torch.Tensor:
-        patches = tokens[:, n_prefix:, :]
-        return patches.reshape(tokens.size(0), height, width, tokens.size(2)).permute(0, 3, 1, 2)
-
-    return reshape
-
-
-def count_parameters(model: nn.Module, trainable_only: bool = False) -> int:
-    return sum(p.numel() for p in model.parameters() if p.requires_grad or not trainable_only)
+    generator = set_seed(seed)
+    model = build_convnext(n_classes).to(device, memory_format=torch.channels_last)
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(trainable, lr=lr, weight_decay=weight_decay)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
+    criterion = nn.CrossEntropyLoss()
+    loader = make_loader(train_df, root, batch_size, shuffle=True, augment=True, generator=generator,
+                         num_workers=num_workers)
+    val_batches, test_batches = list(make_loader(val_df, root)), list(make_loader(test_df, root))   # not augmented
+    history, best = [], None
+    for epoch in range(1, epochs + 1):
+        model.train()
+        total, seen = 0.0, 0
+        for images, labels in loader:
+            images = images.to(device, non_blocking=True, memory_format=torch.channels_last)
+            labels = labels.to(device, non_blocking=True)
+            optimizer.zero_grad(set_to_none=True)
+            with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
+                loss = criterion(model(images), labels)
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
+            total += loss.item() * len(labels)
+            seen += len(labels)
+        scheduler.step()
+        accuracy, loss = _validation_scores(_predict_images(model, val_batches, device), val_df["label"].to_numpy())
+        history.append({"epoch": epoch, "train loss": total / seen, "validation accuracy": accuracy,
+                        "validation loss": loss})
+        if _is_better(accuracy, loss, best):
+            best = {**history[-1], "state": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}}
+    model.load_state_dict(best["state"])
+    return {"test_probs": _predict_images(model, test_batches, device), "best_epoch": best["epoch"],
+            "history": pd.DataFrame(history),
+            "trainable_params": sum(p.numel() for p in trainable),
+            "total_params": sum(p.numel() for p in model.parameters())}

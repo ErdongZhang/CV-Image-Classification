@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "monkeyclf"
 version = "0.1.0"
-description = "Camera-trap species identification: how much labelling is needed, and how much can be automated"
+description = "Monkey species identification that sends photos of unknown species to manual review"
 requires-python = ">=3.11"
 
 [tool.setuptools.packages.find]

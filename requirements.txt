@@ -12,16 +12,13 @@ safetensors==0.8.0
 # Data and statistics
 numpy==2.5.5
 pandas==3.1.1
-scipy==1.18.1
 scikit-learn==1.9.1
 pillow==13.0.0
-PyYAML==6.0.4
 ImageHash==4.3.2          # near-duplicate detection
 
 # Analysis and visualization
 matplotlib==3.11.2
-seaborn==0.13.2
-grad-cam==1.5.7           # pytorch-grad-cam
+tqdm==4.70.1              # progress bars
 jupyter==1.1.1
 ipykernel==7.4.0
 nbconvert==7.17.2

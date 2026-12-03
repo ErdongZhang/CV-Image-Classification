@@ -1,9 +1,0 @@
-# Deployment-cost candidate: small and fast enough for an edge device (4.0M parameters with a 10-class head)
-name: efficientnet_b0
-model:
-  name: efficientnet_b0
-  pretrained: true
-  finetune: partial
-train:
-  epochs: 15
-  lr: 3.0e-4

@@ -1,39 +1,30 @@
 """
-Train one experiment (optionally for several seeds) and write results to runs/.
+Train the final screening model (gate + 11-class classifier) and save it.
 
-    python scripts/train.py --config configs/convnext_tiny.yaml
-    python scripts/train.py --config configs/convnext_tiny.yaml --seeds 0 1 2
-    python scripts/train.py --config configs/dinov2_vits14.yaml --name lc_dinov2_k5 \\
-        --set data.train_per_class=5 data.resample_per_seed=true train.min_steps=300 train.select_best=false
+    python scripts/train.py [--seed 0] [--output models/screening_model.pt]
 
-For the full experiment grid use scripts/run_experiments.py.
+Needs the photos prepared by scripts/prepare_data.py.
 """
 import argparse
 
-from monkeyclf.seed import configure_determinism
-
-configure_determinism()  # before anything touches CUDA
-
-from monkeyclf.config import load_config  # noqa: E402
-from monkeyclf.engine import run_experiment  # noqa: E402
+from monkeyclf.models import configure_determinism
+from monkeyclf.pipeline import FILED, MODEL_PATH, train_screening_model
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", required=True, help="YAML experiment config")
-    parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
-                        help="override config values, e.g. train.epochs=20 model.finetune=full")
-    parser.add_argument("--seeds", nargs="*", type=int, help="run once per seed (overrides `seed`)")
-    parser.add_argument("--name", help="run name (default: from config)")
+    parser = argparse.ArgumentParser(description="Train and save the screening model.")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--output", default=str(MODEL_PATH))
     args = parser.parse_args()
 
-    overrides = list(args.set)
-    if args.name:
-        overrides.append(f"name={args.name}")
-    seeds = args.seeds if args.seeds else [None]
-    for seed in seeds:
-        cfg = load_config(args.config, overrides + ([f"seed={seed}"] if seed is not None else []))
-        run_experiment(cfg)
+    configure_determinism()
+    model, check = train_screening_model(args.seed)
+    model.save(args.output)
+    filed = check["decision"].eq(FILED)
+    wrong = filed & check["species"].ne(check["true_species"])
+    print(f"Saved {args.output} (gate threshold {model.threshold:.4f})")
+    print(f"Check on {len(check)} known test photos: {filed.mean():.1%} filed automatically, "
+          f"{wrong.sum()} of them under a wrong species")
 
 
 if __name__ == "__main__":

@@ -23,20 +23,20 @@ NEUTRAL = "#b4b2ab"   # "other" / context marks
 MODEL_COLORS = {
     "dinov2_vits14": "#2a78d6",    # blue
     "convnext_tiny": "#eb6834",    # orange
-    "efficientnet_b0": "#1baf7a",  # aqua
 }
 MODEL_LABELS = {
     "dinov2_vits14": "DINOv2 (frozen + linear head)",
     "convnext_tiny": "ConvNeXt-Tiny",
-    "efficientnet_b0": "EfficientNet-B0",
 }
-MODEL_ORDER = list(MODEL_COLORS)
+GENERATION_COLORS = {"Gen 1": "#b4b2ab", "Gen 2": "#2a78d6", "Gen 3": "#1baf7a"}   # grey, blue, aqua
 
 
 def species_label(name: str) -> str:
     """Display name for a species code: 'white_headed_capuchin' -> 'White-headed capuchin'."""
     return name.replace("_headed", "-headed").replace("_", " ").capitalize()
-FIGURE_DIR = Path("reports/figures")
+
+
+FIGURE_DIR = Path("results/figures")
 
 
 def apply_style() -> None:

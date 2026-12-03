@@ -8,17 +8,9 @@ __pycache__/
 # Virtual environment
 .venv/
 
-# Dataset (download from Kaggle, see README) and the resized copy in data/processed/
+# Photos (see README) and cached DINOv2 features; results/ is kept in git
 data/
-
-# Generated artifacts (reproducible with scripts/)
-runs/
 cache/
-checkpoints/
-results/
-logs/
-*.pth
-*.pt
 
 # Editor / OS
 .vscode/
