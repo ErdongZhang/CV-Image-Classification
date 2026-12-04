@@ -1,6 +1,6 @@
 # Monkey species identification with unknown-species screening
 
-A wildlife monitoring team identifies the monkey species in every photo by hand. This project measures **how much of that manual review a model can take over**: the share of photos that no longer need a person to look at them, while photos of species the model does not know are still sent to review instead of being filed under a wrong name.
+A set of monkey photos has to be classified by species, and without a model every photo is checked by hand. This project measures **how much of that manual review a model can take over**: the share of photos that no longer need a person to look at them, while photos of species the model does not know are still sent to review instead of being filed under a wrong name.
 
 ## Three model generations
 
