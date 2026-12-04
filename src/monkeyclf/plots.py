@@ -11,8 +11,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
-from PIL import Image
 
 SURFACE = "#fcfcfb"
 INK = "#0b0b0b"
@@ -61,20 +59,3 @@ def save(fig, name: str) -> Path:
     fig.savefig(path, bbox_inches="tight")
     return path
 
-
-def image_pairs(pairs, root: str | Path, titles=None, size: int = 220):
-    """Side-by-side thumbnails, one row per (path_a, path_b) pair."""
-    root = Path(root)
-    fig, axes = plt.subplots(len(pairs), 2, figsize=(5.2, 2.6 * len(pairs)), squeeze=False)
-    for r, (a, b) in enumerate(pairs):
-        for c, p in enumerate((a, b)):
-            img = Image.open(root / p).convert("RGB")
-            img.thumbnail((size, size))
-            ax = axes[r, c]
-            ax.imshow(np.asarray(img))
-            ax.set_xticks([]); ax.set_yticks([]); ax.grid(False)
-            for spine in ax.spines.values():
-                spine.set_visible(False)
-            ax.set_title(titles[r][c] if titles else p, fontsize=8, fontweight="normal", color=INK_SECONDARY)
-    fig.tight_layout()
-    return fig

@@ -69,8 +69,8 @@ def fit_linear_head(x: np.ndarray, y: np.ndarray, n_classes: int, seed: int, dev
     """
     torch.manual_seed(seed)                                   # initial weights
     generator = torch.Generator().manual_seed(seed)           # batch order
-    x = torch.as_tensor(x, dtype=torch.float32, device=device)
-    y = torch.as_tensor(y, dtype=torch.long, device=device)
+    x = torch.as_tensor(np.array(x), dtype=torch.float32, device=device)   # copy: inputs may be read-only
+    y = torch.as_tensor(np.array(y), dtype=torch.long, device=device)
     weight = None
     if class_weighted:
         counts = torch.bincount(y, minlength=n_classes).float()

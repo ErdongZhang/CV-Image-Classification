@@ -98,7 +98,10 @@ monkey_classification/
 
 ## Reproduce
 
-Data: Kaggle's [10 Monkey Species](https://www.kaggle.com/datasets/slothkong/10-monkey-species) (`training/`, `validation/`, `monkey_labels.txt` in `data/raw/kaggle/`) and the cleaned new-species photos in `data/raw/new_species/`.
+Data, downloaded from Kaggle:
+
+- [10 Monkey Species](https://www.kaggle.com/datasets/slothkong/10-monkey-species): `training/`, `validation/` and `monkey_labels.txt` in `data/raw/kaggle/`.
+- [Monkey](https://www.kaggle.com/datasets/cyd2017/monkey) by cyd2017 (GQ_Monkey): the 7 species that are not among the 10, cleaned as described in notebook 01, one folder per species in `data/raw/new_species/`.
 
 ```bash
 python -m venv .venv
@@ -111,3 +114,7 @@ python scripts/train.py
 jupyter nbconvert --execute --inplace notebooks/*.ipynb
 pytest
 ```
+
+## License
+
+The code is under the [MIT License](LICENSE). The photos are not in this repository and are not covered by it: 10 Monkey Species is published under CC0, and the Monkey dataset lists no license, so its photos are used here for analysis only and are not shown or redistributed.
