@@ -26,16 +26,19 @@ A wildlife monitoring team identifies the monkey species in every photo by hand.
 
 The gate threshold was set so that 95% of the known *validation* photos pass; on the test photos 93.9% pass, slightly below the 95% target. The second check catches 20.2% of the photos the gate misses at almost no cost. Misses concentrate on look-alike species: only 27–29% of baboon photos are caught, against 94–97% of François' langur photos.
 
-**Business result: manual review saved** (share of photos nobody needs to look at; before the model, every photo was reviewed by hand):
+**Business result: manual review saved and wrong records.** Share of photos nobody needs to look at, with wrong records per 1,000 photos in brackets (before the model, every photo was reviewed by hand):
 
-| Other species in the batch | Gen 1 | Gen 2 | Gen 3 |
-|---|---:|---:|---:|
-| 0% | 100.0% (0 wrong per 1,000) | 93.9% (0) | 93.8% (0) |
-| 10% | 100.0% (100) | 87.3% (28) | 86.6% (22) |
-| 20% | 100.0% (200) | 80.7% (56) | **79.5% (44)** |
-| 30% | 100.0% (300) | 74.1% (84) | 72.3% (66) |
+| Other species in the batch | Perfect system | Gen 1 | Gen 2 | Gen 3 |
+|---|---:|---:|---:|---:|
+| 0% | 100% (0) | 100.0% (0) | 93.9% (0) | 93.8% (0) |
+| 10% | 90% (0) | 100.0% (100) | 87.3% (28) | 86.6% (**22**) |
+| 20% | 80% (0) | 100.0% (200) | 80.7% (56) | 79.5% (**44**) |
+| 30% | 70% (0) | 100.0% (300) | 74.1% (84) | 72.3% (**66**) |
 
-Generation 1 removes all manual review but files every photo of another species under a wrong name. Generation 3 still removes 72–94% of manual review and cuts wrong records by 78% (notebook 04). Every remaining wrong record is a photo of another species; no known test photo was filed under a wrong name.
+- **More review saved is not always better.** A perfect system files every known photo and reviews every other species. Saving more than it does means that other species were filed under wrong names: generation 1 saves 100% but names every one of them wrongly.
+- **Generation 3 cuts wrong records by 78%** compared with generation 1 and still removes 72–94% of manual review. The gate brings most of this (200 → 56 wrong records per 1,000 at 20% other species); the 11-class classifier brings it to 44.
+- **The second check pays for itself.** At 20% other species it sends 12.3 more photos per 1,000 to review and avoids 11.8 wrong records. A stricter gate alone, reviewing as many known photos, catches 73.0% of the unseen species, against 77.9%.
+- **Every remaining wrong record is a photo of another species**; no known test photo was filed under a wrong name (notebook 04).
 
 ## Use the model
 
