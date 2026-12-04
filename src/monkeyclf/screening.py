@@ -91,7 +91,7 @@ def fit_screening(x_known: np.ndarray, y_known: np.ndarray, x_unknown: np.ndarra
 # ----------------------------------------------------------------- experiment
 def run_screening(known: pd.DataFrame, x_known: np.ndarray, new: pd.DataFrame, x_new: np.ndarray,
                   device: torch.device, unknown_train_share: float = UNKNOWN_TRAIN_SHARE,
-                  seeds=DRAW_SEEDS, min_known_pass: float = MIN_KNOWN_PASS, progress=None) -> pd.DataFrame:
+                  seeds=DRAW_SEEDS, min_known_pass: float = MIN_KNOWN_PASS) -> pd.DataFrame:
     """
     One row per test photo per run (held-out species x draw): the 272 known test photos and
     all photos of the held-out species, with what each generation does with the photo.
@@ -109,7 +109,7 @@ def run_screening(known: pd.DataFrame, x_known: np.ndarray, new: pd.DataFrame, x
     folders = sorted(new["folder"].unique(), key=folder_order)
     runs = [(folder, seed) for folder in folders for seed in seeds]
     frames = []
-    for folder, seed in (progress or (lambda it, **_: it))(runs, desc="screening runs", unit="run"):
+    for folder, seed in runs:
         unseen = new["folder"].eq(folder).to_numpy()
         pool = new[~unseen & new["split"].eq("pool").to_numpy()]
         chosen = draw_unknown(pool, n_unknown, seed)

@@ -42,7 +42,7 @@ The gate threshold was set so that 95% of the known *validation* photos pass; on
 
 ## Use the model
 
-The final model is generation 3, saved in `models/screening_model.pt`. Run it on any folder of photos:
+The final model is generation 3, saved in `models/screening_model.pt`. Run it on any folder of photos (the first run needs internet to download the DINOv2 weights from Hugging Face; after that they are cached):
 
 ```bash
 python scripts/predict.py path/to/photos --output predictions.csv
@@ -93,7 +93,10 @@ monkey_classification/
 ├── data/                 not in git
 │   ├── raw/              kaggle/ and new_species/: original photos
 │   └── processed/        kaggle/ and new_species/: resized photos and manifests
-└── cache/features/       not in git: cached DINOv2 features
+├── cache/features/       not in git: cached DINOv2 features
+├── requirements.txt      pinned package versions
+├── pyproject.toml        installs src/monkeyclf as a package
+└── LICENSE               MIT, for the code
 ```
 
 ## Reproduce
